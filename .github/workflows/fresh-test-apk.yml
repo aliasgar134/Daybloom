@@ -70,9 +70,27 @@ jobs:
         run: bash scripts/test-android.sh
 
       - name: Build fresh-test APK
+        id: build
         env:
           DAYBLOOM_BUILD_MODE: fresh-test
-        run: bash scripts/android.sh
+        run: bash scripts/android.sh 2>&1 | tee build-android.log
+
+      - name: On failure, publish the build tail to the run summary
+        if: failure() && steps.build.outcome == 'failure'
+        run: |
+          {
+            echo "### APK build failed: last 150 lines of scripts/android.sh"
+            echo '```'
+            tail -150 build-android.log | sed 's/`/ /g'
+            echo '```'
+            echo "### Toolchain"
+            echo '```'
+            java -version 2>&1 || true
+            javac -version 2>&1 || true
+            ls "$ANDROID_HOME/build-tools/36.0.0" 2>&1 | head -60 || true
+            ls "$ANDROID_HOME/platforms/android-36" 2>&1 | head -20 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify APK and write evidence
         run: |
