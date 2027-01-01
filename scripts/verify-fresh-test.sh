@@ -46,7 +46,8 @@ say "== aapt2 dump badging"
 dump="$("$tools/aapt2" dump badging "$apk")"
 badging="${dump%%$'\n'*}"
 say "$badging"
-field() { printf '%s' "$badging" | sed -n "s/.*$1='\([^']*\)'.*/\1/p"; }
+# Match whole attributes only: a bare name= also matches compileSdkVersionCodename=.
+field() { printf '%s' "$badging" | sed -n -E "s/.*[[:space:]]$1='([^']*)'.*/\1/p"; }
 pkg="$(field name)"; vc="$(field versionCode)"; vn="$(field versionName)"
 [ "$pkg" = "$expected_package" ] || { say "FAIL CLOSED: package '$pkg'"; exit 1; }
 [ "$vc" = "$expected_version_code" ] || { say "FAIL CLOSED: versionCode '$vc'"; exit 1; }
