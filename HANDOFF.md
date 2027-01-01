@@ -167,12 +167,96 @@ result.
 | Java never compiled | the APK build has not been proven on this branch |
 | No APK, no device run | every Android row in `docs/FEATURE_PARITY.md` is at most **implemented**, never **tested** |
 | Playwright not run | no browser check, no accessibility scan, no visual check in this session |
-| Voice input missing | the capture bar is text-only |
+| Voice input is browser-only | the capture bar uses the browser SpeechRecognition where one exists; the Android app does not request `RECORD_AUDIO`, so dictation is reported as unavailable in the app. Typing is the working route there. See *Voice capture* below. |
+| Watch and offline model | no smartwatch app; no on-device LLM. Not built, not claimed. |
+| PDF and EPUB reading | not supported: no licensed renderer is installed. The Library registers them and says so. |
 | Optional local model missing | no on-device LLM; the rules engine is the default and needs none |
 | Tiqo features not ported | canvas, note graph, EPUB/PDF reader, Obsidian/Notion import |
 | Motion not observed in a browser | listed as implemented, not tested |
 | Health Connect raw-data API shapes | written from the published docs, not compiled |
 | Node version | this sandbox had Node 22; `README.md` asks for Node 24 for a clean `npm ci` |
+
+## Voice capture (this round)
+
+What runs, and where:
+
+* `src/lib/dictation.ts` holds the capability status, the error mapping and the
+  session. It is pure and tested in `tests/dictation.test.ts`.
+* `src/features/BloomCapture.tsx` shows the status line. Network dictation needs an
+  explicit "Allow once and dictate" tap first, so audio is never sent silently.
+* Android WebView is detected from the user agent and reported as
+  `in-app-blocked`. The app requests no microphone permission, so it cannot listen.
+* Stale callbacks are dropped by a per-session token. Typed text is never
+  overwritten by late speech; heard text waits on its own line ("Use heard text").
+* Sending stops any live session.
+
+Parser fixes in the same round (all covered by `tests/voiceCapture.test.ts`):
+
+* A comma before a task verb or "remind" starts a new item, so a study task is no
+  longer folded into an expense note.
+* A day word sets the default only when it is in the opening clause. Before this,
+  "spent 150 on lunch, study tomorrow" saved the lunch for tomorrow.
+* Written dates ("3 jan", "jan 3", "3rd January") are read. Numeric dates such as
+  `3/1` are not guessed.
+* The paneer alias pointed at cucumber (code 168409) and has been removed, so
+  paneer asks for an amount.
+
+Not yet verified on a device: dictation in Chromium-based browsers with a real
+microphone. The consent and session logic is unit-tested with fake recognizers,
+not with a live recogniser.
+
+## APK build audit (this round)
+
+**Result: no APK was built.** Every tool the build needs is missing from this
+sandbox:
+
+| Needed by `scripts/android.sh` | Found here |
+| --- | --- |
+| `ANDROID_HOME` with Platform 36 and Build-Tools 36.0.0 (`aapt2`, `d8`, `zipalign`, `apksigner`) | no |
+| JDK (`javac`, `java`) | no |
+| `keytool` | no |
+| `adb` (device smoke) | no |
+| `zip`, `openssl` | yes |
+
+The Android SDK download host is not on this sandbox's allowed list, so the tools
+cannot be fetched here.
+
+What was checked at source level, without a compiler:
+
+* All 12 Java files under `android/` parse with `javalang` (syntax only, no types).
+* `AndroidManifest.xml` and the 4 resource XML files are well-formed.
+* Package `app.daybloom`, versionName `1.2.0`, versionCode `5`.
+* 13 permissions, and none is `RECORD_AUDIO`.
+
+Reproducible steps on a machine that has the SDK (not run here):
+
+```sh
+# 1. Build the web bundle, then the Android package.
+npm ci && npm run build
+export ANDROID_HOME=/path/to/Android/Sdk   # Platform 36, Build-Tools 36.0.0
+export JAVA_HOME=/path/to/jdk-21
+npm run android            # writes build/Daybloom.apk, signed with a local key
+
+# 2. Host tests for the Java logic.
+npm run test:android
+
+# 3. Device smoke (a physical Android 14+ phone, USB debugging on).
+adb install -r build/Daybloom.apk
+adb shell am start -n app.daybloom/.MainActivity
+```
+
+Signing note: `scripts/android.sh` creates a personal key under `build/keys/`
+(git-ignored) if none exists. Keep that key private. Do not share the APK as a
+release without the owner's distribution licence decision, which is still pending.
+
+Device smoke checklist (to be run by a person with a phone; none of it is done):
+
+1. App opens to the home screen and the capture bar is visible.
+2. The dictate control says "Dictation is not available in the app"; typing a
+   sentence still reviews and saves it.
+3. Notes, Library and Streak screens open and scroll.
+4. Export a JSON backup, delete the app data, import the backup, and check the
+   records return.
 
 ## Health Connect permission strings used (for the compile check)
 
