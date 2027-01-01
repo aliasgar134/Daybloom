@@ -10,6 +10,7 @@ import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
 import android.health.connect.HealthPermissions;
 import android.health.connect.ReadRecordsRequestUsingFilters;
+import android.health.connect.ReadRecordsResponse;
 import android.health.connect.TimeInstantRangeFilter;
 import android.health.connect.datatypes.ActiveCaloriesBurnedRecord;
 import android.health.connect.datatypes.AggregationType;
@@ -191,8 +192,8 @@ final class HealthReader {
                     .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
                         .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
                     .build();
-            manager.readRecords(request,main,new OutcomeReceiver<List<HeartRateRecord>,HealthConnectException>(){
-                @Override public void onResult(List<HeartRateRecord> records){
+            manager.readRecords(request,main,new OutcomeReceiver<ReadRecordsResponse<HeartRateRecord>,HealthConnectException>(){
+                @Override public void onResult(ReadRecordsResponse<HeartRateRecord> response){ List<HeartRateRecord> records=response.getRecords();
                     try{
                         Integer latest=null;
                         int min=Integer.MAX_VALUE,max=0,count=0;
@@ -229,8 +230,8 @@ final class HealthReader {
                     .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
                         .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
                     .build();
-            manager.readRecords(request,main,new OutcomeReceiver<List<T>,HealthConnectException>(){
-                @Override public void onResult(List<T> records){
+            manager.readRecords(request,main,new OutcomeReceiver<ReadRecordsResponse<T>,HealthConnectException>(){
+                @Override public void onResult(ReadRecordsResponse<T> response){ List<T> records=response.getRecords();
                     try{
                         long sum=0;int count=0;
                         for(T record:records){int value=extract.value(record);if(value>0){sum+=value;count++;}}
@@ -251,8 +252,8 @@ final class HealthReader {
                     .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
                         .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
                     .build();
-            manager.readRecords(request,main,new OutcomeReceiver<List<ExerciseSessionRecord>,HealthConnectException>(){
-                @Override public void onResult(List<ExerciseSessionRecord> records){
+            manager.readRecords(request,main,new OutcomeReceiver<ReadRecordsResponse<ExerciseSessionRecord>,HealthConnectException>(){
+                @Override public void onResult(ReadRecordsResponse<ExerciseSessionRecord> response){ List<ExerciseSessionRecord> records=response.getRecords();
                     try{
                         long millis=0;
                         JSONArray sessions=new JSONArray();
@@ -288,8 +289,8 @@ final class HealthReader {
                     .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
                         .setStartTime(range.sleepStart).setEndTime(range.sleepEnd).build())
                     .build();
-            manager.readRecords(request,main,new OutcomeReceiver<List<SleepSessionRecord>,HealthConnectException>(){
-                @Override public void onResult(List<SleepSessionRecord> records){
+            manager.readRecords(request,main,new OutcomeReceiver<ReadRecordsResponse<SleepSessionRecord>,HealthConnectException>(){
+                @Override public void onResult(ReadRecordsResponse<SleepSessionRecord> response){ List<SleepSessionRecord> records=response.getRecords();
                     try{
                         long deep=0,light=0,rem=0,awake=0;
                         boolean any=false;
@@ -301,13 +302,14 @@ final class HealthReader {
                                 long minutes=Math.max(0,Duration.between(stage.getStartTime(),stage.getEndTime()).toMinutes());
                                 if(minutes==0)continue;
                                 any=true;
-                                switch(stage.getStage()){
-                                    case SleepSessionRecord.STAGE_TYPE_DEEP: deep+=minutes; break;
-                                    case SleepSessionRecord.STAGE_TYPE_REM: rem+=minutes; break;
-                                    case SleepSessionRecord.STAGE_TYPE_AWAKE:
-                                    case SleepSessionRecord.STAGE_TYPE_OUT_OF_BED: awake+=minutes; break;
-                                    case SleepSessionRecord.STAGE_TYPE_LIGHT:
-                                    case SleepSessionRecord.STAGE_TYPE_SLEEPING:
+                                switch(stage.getType()){
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_DEEP: deep+=minutes; break;
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_REM: rem+=minutes; break;
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_AWAKE:
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_AWAKE_IN_BED:
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_AWAKE_OUT_OF_BED: awake+=minutes; break;
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING_LIGHT:
+                                    case SleepSessionRecord.StageType.STAGE_TYPE_SLEEPING:
                                     default: light+=minutes; break;
                                 }
                             }
@@ -342,7 +344,6 @@ final class HealthReader {
         try{
             HealthConnectManager manager=context.getSystemService(HealthConnectManager.class);
             if(manager==null)return "unavailable";
-            if(!manager.isHealthDataAvailable())return "unavailable";
             return "available";
         }catch(RuntimeException|LinkageError unavailable){return "unavailable";}
     }
