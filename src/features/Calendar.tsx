@@ -14,7 +14,51 @@ import { useApp } from '../lib/context.tsx'
 import { dailyTasks } from '../lib/model.ts'
 import { dateOf, formatDate, labelDay } from '../lib/dates.ts'
 import { dailyHabits, everyDay, monthCells, monthShift, weekdays } from '../lib/growth.ts'
+import { repeatNames } from '../lib/repetition.ts'
 import { TaskRow } from './Tasks.tsx'
+// Recurring series touch more than one day. This card shows the next few
+// occurrences of each series so a repeating task can be checked against the
+// calendar without opening every day.
+function RecurringCard({ day }: { day: string }) {
+  const { data, today, open } = useApp()
+  const series = new Map<string, { rule: string; days: string[] }>()
+  for (const task of data.tasks) {
+    if (!task.series) continue
+    const entry = series.get(task.series.id) ?? { rule: task.series.rule, days: [] }
+    entry.days.push(task.day)
+    series.set(task.series.id, entry)
+  }
+  const rows = [...series.values()]
+    .map((s) => ({
+      rule: s.rule,
+      upcoming: [...new Set(s.days)].filter((d) => d >= day).sort().slice(0, 5),
+      total: s.days.length,
+    }))
+    .filter((r) => r.upcoming.length)
+    .sort((a, b) => a.upcoming[0].localeCompare(b.upcoming[0]))
+  if (!rows.length) return null
+  return (
+    <section className="card recurring-card">
+      <h3>Recurring tasks</h3>
+      <p className="hint small">The next dates in each series from {labelDay(day, today)} onward.</p>
+      <ul className="note-list">
+        {rows.map((r, i) => (
+          <li key={i}>
+            <strong>{repeatNames[r.rule as keyof typeof repeatNames]}</strong>
+            <span>
+              {r.upcoming.map((d) => formatDate(d, { month: 'short', day: 'numeric' })).join(' · ')}
+              {r.total > r.upcoming.length ? ` · ${r.total} in total` : ''}
+            </span>
+            <button className="link small" type="button" onClick={() => open({ kind: 'task', task: { day: r.upcoming[0] } })}>
+              View first
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function CalendarPage() {
   const { data, today, navigate, open } = useApp()
   const [selected, pick] = useState('')
@@ -147,6 +191,7 @@ export function CalendarPage() {
               <p className="subtle">No tasks on this day.</p>
             )}
           </section>
+          <RecurringCard day={day} />
           <section className="card info-card">
             <CardTitle
               title="Daily note"

@@ -19,6 +19,33 @@ export type Note = {
   updated: string
   remindAt?: string
 }
+// One card on the free-form canvas board. Position is stored in the board's own
+// coordinate space, so the same layout renders at any zoom level. A card with
+// noteId shows that note's title and excerpt and follows its edits.
+export type CanvasCard = {
+  id: string
+  noteId?: string
+  title: string
+  x: number
+  y: number
+  w: number
+  h: number
+  color: number
+  pinned?: boolean
+}
+export type CanvasBoard = {
+  id: string
+  name: string
+  cards: CanvasCard[]
+  links: { from: string; to: string }[]
+  zoom?: number
+  panX?: number
+  panY?: number
+  updated: string
+}
+export function freshBoard(name = 'Board', updated = ''): CanvasBoard {
+  return { id: '', name, cards: [], links: [], updated }
+}
 export const noteFolders = ['All notes', 'Journal', 'Study', 'Work', 'Personal', 'Recipes'] as const
 export function freshNote(partial: Partial<Note> = {}): Note {
   const now = new Date()
@@ -279,6 +306,7 @@ export type Transcript = {
 // ------------------------------------------------------------- defaults ---
 export type LifeData = {
   notes: Note[]
+  boards: CanvasBoard[]
   flashcards: Flashcard[]
   study: StudyState
   sleep: Record<string, SleepRecord[]>
@@ -320,6 +348,7 @@ export function freshSettings(): LifeSettings {
 export function freshLifeData(): LifeData {
   return {
     notes: [],
+    boards: [],
     flashcards: [],
     study: freshStudy(),
     sleep: {},
@@ -365,6 +394,35 @@ export const validNote = (n: unknown): n is Note =>
   day(n.created) &&
   day(n.updated) &&
   (n.remindAt === undefined || day(n.remindAt))
+
+export const validCanvasCard = (c: unknown): c is CanvasCard =>
+  plain(c) &&
+  str(c.id, 100) &&
+  !!c.id &&
+  (c.noteId === undefined || str(c.noteId, 100)) &&
+  str(c.title, 200) &&
+  num(c.x, -20000, 20000) &&
+  num(c.y, -20000, 20000) &&
+  num(c.w, 80, 800) &&
+  num(c.h, 40, 600) &&
+  int(c.color, 0, 12) &&
+  (c.pinned === undefined || typeof c.pinned === 'boolean')
+
+export const validBoard = (b: unknown): b is CanvasBoard =>
+  plain(b) &&
+  str(b.id, 100) &&
+  !!b.id &&
+  str(b.name, 120) &&
+  Array.isArray(b.cards) &&
+  b.cards.length <= 400 &&
+  b.cards.every(validCanvasCard) &&
+  Array.isArray(b.links) &&
+  b.links.length <= 800 &&
+  b.links.every((l) => plain(l) && str(l.from, 100) && str(l.to, 100) && l.from !== l.to) &&
+  (b.zoom === undefined || num(b.zoom, 0.3, 2.5)) &&
+  (b.panX === undefined || num(b.panX, -20000, 20000)) &&
+  (b.panY === undefined || num(b.panY, -20000, 20000)) &&
+  day(b.updated)
 
 export const validCard = (c: unknown): c is Flashcard =>
   plain(c) &&
@@ -756,6 +814,9 @@ export const validLifeData = (l: unknown): l is LifeData =>
   Array.isArray(l.notes) &&
   l.notes.length <= 20000 &&
   l.notes.every(validNote) &&
+  // Boards are optional on older records: a journal saved before the canvas
+  // existed simply has none and is upgraded with an empty list.
+  (l.boards === undefined || (Array.isArray(l.boards) && l.boards.length <= 60 && l.boards.every(validBoard))) &&
   Array.isArray(l.flashcards) &&
   l.flashcards.length <= 50000 &&
   l.flashcards.every(validCard) &&

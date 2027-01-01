@@ -114,7 +114,12 @@ export const emptyData = (name = ''): Data => ({
 // new Life OS collections start empty. Unknown or damaged fields are dropped
 // rather than blocking the restore.
 export function upgradeData(value: Data): Data {
-  if (value.version === 2 && value.life) return value
+  if (value.version === 2 && value.life) {
+    // A journal written before a collection existed gains it here, empty, so
+    // every reader can rely on the array being present.
+    if (Array.isArray(value.life.boards)) return value
+    return { ...value, version: 2, life: { ...value.life, boards: value.life.boards ?? [] } }
+  }
   const life = freshLifeData()
   if (value.life) {
     // Keep whatever survives validation; records.ts validates the result.

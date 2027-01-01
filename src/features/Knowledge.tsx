@@ -5,6 +5,7 @@ import { useApp } from '../lib/context.tsx'
 import { newId } from '../lib/model.ts'
 import { localDate, offset, formatDate } from '../lib/dates.ts'
 import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
+import { CanvasBoardPanel } from './Canvas.tsx'
 
 export function noteExcerpt(note: Note, n = 90) {
   return note.body.replace(/\s+/g, ' ').slice(0, n)
@@ -67,7 +68,7 @@ export function backlinks(notes: Note[], title: string) {
   return notes.filter((n) => n.body.includes(needle))
 }
 
-type View = 'notes' | 'cards' | 'graph'
+type View = 'notes' | 'cards' | 'graph' | 'canvas'
 
 export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
   const { data, update, today, toast, sample } = useApp()
@@ -189,7 +190,14 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
         <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>
           Graph
         </button>
+        <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'on' : ''} onClick={() => setView('canvas')}>
+          Canvas
+        </button>
       </div>
+
+      {view === 'canvas' && (
+        <CanvasBoardPanel noteTitles={notes.map((n) => ({ id: n.id, title: n.title || 'Untitled note' }))} />
+      )}
 
       {view === 'notes' && (
         <div className="knowledge-layout">

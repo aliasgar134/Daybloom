@@ -278,13 +278,13 @@ test('undo restores the earlier check-in and habit values instead of only deleti
   data.health[today] = { steps: 900 }
   data.growth.habits.push({
     id: 'h2', name: 'Walk every evening', kind: 'build', start: '2026-12-01', days: [0, 1, 2, 3, 4, 5, 6],
-    target: 1, unit: '', reason: '', entries: { [today]: { value: 0, at: 5 } }, pauses: [],
+    target: 1, unit: '', reason: '', entries: { [today]: { value: 0 } }, pauses: [],
   })
   const plan = resolvePlan(parsePlan('I walked for 30 minutes and feel great', today), catalog, data)
   const applied = applyPlan(data, plan, today, catalog, new Date('2027-01-01T18:00:00'), confirmationIdFor(plan))
   assert.equal(applied.data.health[today].mood, 5, 'the check-in sets the mood')
   assert.equal(applied.data.health[today].steps, 900, 'steps untouched')
-  assert.ok(applied.data.growth.habits[0].entries[today].value >= 1, 'habit tick applied')
+  assert.ok((applied.data.growth.habits[0].entries[today]?.value ?? 0) >= 1, 'habit tick applied')
   const undone = undoReceipts(applied.data, applied.receipts)
   assert.equal(undone.health[today].mood, undefined, 'the mood added by this batch is removed')
   assert.equal(undone.health[today].steps, 900)

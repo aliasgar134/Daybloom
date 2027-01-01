@@ -10,6 +10,10 @@ import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progr
 import { recordsFromHealthCapture, sleepRecordFromCapture } from '../src/lib/maintenance.ts'
 import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
 import { habitReminderOccurrences } from '../src/lib/device.ts'
+import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
+import { createSeries } from '../src/lib/repetition.ts'
+import { makeTask } from '../src/lib/model.ts'
+import * as validators from '../src/lib/life.ts'
 import { catalog } from './helpers.ts'
 import type { SleepRecord, WearableRecord } from '../src/lib/life.ts'
 
@@ -412,4 +416,88 @@ test('wearable totals carry no invented measurement window and merge safely', ()
   assert.equal(partial.length, 1, 'a reported zero is kept as a real zero')
   assert.equal(partial[0].value, 0)
   assert.equal(recordsFromHealthCapture('2027-01-01', {}).length, 0, 'a missing metric produces nothing at all')
+})
+
+test('canvas boards validate, downgrade safely and keep every card and link', () => {
+  const { freshBoard, validBoard, validLifeData } = validators
+  const board = {
+    ...freshBoard('Study plan', '2027-01-01'),
+    id: 'b1',
+    cards: [
+      { id: 'c1', title: 'Read chapter 4', x: 40, y: 60, w: 210, h: 120, color: 2 },
+      { id: 'c2', title: 'Make flashcards', x: 300, y: 120, w: 200, h: 110, color: 3, noteId: 'n1' },
+    ],
+    links: [{ from: 'c1', to: 'c2' }],
+    zoom: 1.2,
+    panX: -40,
+    panY: 25,
+  }
+  assert.equal(validBoard(board), true)
+  assert.equal(validBoard({ ...board, zoom: 9 }), false, 'an impossible zoom is rejected')
+  assert.equal(validBoard({ ...board, links: [{ from: 'c1', to: 'c1' }] }), false, 'a self link is rejected')
+  assert.equal(validBoard({ ...board, cards: [{ ...board.cards[0], w: 5 }] }), false, 'an unusable card width is rejected')
+  // A journal saved before boards existed still validates and upgrades.
+  const data = emptyData()
+  const legacy = JSON.parse(JSON.stringify(data)) as Record<string, unknown>
+  const life = (legacy.life ?? {}) as Record<string, unknown>
+  delete life.boards
+  assert.equal(validLifeData(life), true)
+  const parsed = parseRecords(JSON.stringify(legacy), true)
+  assert.deepEqual(parsed.life?.boards, [], 'older journals gain an empty board list')
+  // A board saved to storage round-trips with its layout and links intact.
+  data.life!.boards = [board as never]
+  const round = parseRecords(JSON.stringify(data), true)
+  assert.equal(round.life?.boards[0].cards.length, 2)
+  assert.deepEqual(round.life?.boards[0].links, [{ from: 'c1', to: 'c2' }])
+  assert.equal(round.life?.boards[0].cards[1].x, 300)
+})
+
+test('habit import reads a CSV with schedules and reminders and skips bad rows', () => {
+  const csv = [
+    'name,kind,start,days,target,unit,reason,schedule,reminder,snooze',
+    'Drink water,build,2026-12-01,1 3 5,8,glasses,stay hydrated,,,',
+    'Read,minutes,2026-12-01,,20,pages,,weeks:2,07:30,15',
+    ',build,2026-12-01,1,1,,,not-a-schedule,soon,99',
+  ].join('\n')
+  const result = habitsFromCsv(csv)
+  assert.equal(result.error, undefined)
+  assert.equal(result.habits.length, 2, 'the nameless row is skipped')
+  const water = result.habits[0]
+  assert.equal(water.days.join(','), '1,3,5')
+  assert.equal(water.reminder, undefined, 'an empty reminder is no reminder')
+  const read = result.habits[1]
+  assert.equal(read.kind, 'build', 'an unknown kind falls back to build rather than failing the import')
+  assert.deepEqual(read.schedule, { unit: 'weeks', interval: 2 })
+  assert.deepEqual(read.reminder, { time: '07:30', snooze: 15 })
+  assert.equal(read.target, 20)
+  assert.equal(water.start, '2026-12-01')
+  assert.equal(habitsFromCsv('steps,heart rate\n1,2').error, 'The file needs a column called name.')
+  const bad = habitsFromCsv('name,start\n,2026-12-01\n')
+  assert.ok(bad.error, 'no usable row is reported, not silently saved')
+})
+
+test('habit import reads JSON and never keeps a bad reminder time', () => {
+  const json = JSON.stringify([
+    { name: 'Stretch', kind: 'build', start: '2026-12-01', days: [1, 2, 3, 4, 5], target: 1 },
+    { name: 'Sleep early', kind: 'avoid', reminder: { time: '25:99' } },
+    { kind: 'build' },
+  ])
+  const result = habitsFromJson(json)
+  assert.equal(result.habits.length, 2)
+  assert.equal(result.skipped, 1, 'the nameless item is skipped')
+  assert.equal(result.habits[1].reminder, undefined, 'an impossible time is dropped, not stored')
+  assert.equal(result.habits[1].days.length, 7, 'a missing schedule means every day')
+  assert.equal(habitsFromJson('{"nope":1}').error, 'The file needs a list of habits.')
+  assert.equal(habitsFromJson('not json').error, 'That file is not valid JSON.')
+})
+
+test('recurring series report their next dates from any day', () => {
+  const first = makeTask({ title: 'Review Tally', day: '2027-01-03', time: '19:00' }, '2027-01-03')
+  const series = createSeries(first, { rule: 'weekly', count: 4 })
+  assert.equal(series.length, 4)
+  const dates = series.map((t) => t.day)
+  assert.deepEqual(dates, ['2027-01-03', '2027-01-10', '2027-01-17', '2027-01-24'])
+  // Looking from the 12th, only the later dates remain.
+  const later = dates.filter((d) => d >= '2027-01-12')
+  assert.deepEqual(later, ['2027-01-17', '2027-01-24'])
 })

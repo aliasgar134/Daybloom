@@ -15,6 +15,7 @@ import {
   Sprout,
   Target,
   TreeDeciduous,
+  Upload,
 } from 'lucide-react'
 import {
   Button,
@@ -48,6 +49,7 @@ import {
   type HabitLog,
 } from '../lib/growth.ts'
 import { useApp, type Panel } from '../lib/context.tsx'
+import { habitsFromCsv, habitsFromJson, type HabitImportResult } from '../lib/habitCsv.ts'
 import { newId } from '../lib/model.ts'
 import { dateOf, formatDate, labelDay, lastDays } from '../lib/dates.ts'
 
@@ -221,6 +223,107 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
     </section>
   )
 }
+// Import habits (with schedule and reminder) from a CSV or JSON file, or from
+// the sample text below. Nothing is written until the preview is confirmed.
+function HabitImportCard() {
+  const { update, toast, sample } = useApp()
+  const [text, setText] = useState('')
+  const [preview, setPreview] = useState<HabitImportResult | null>(null)
+  const [name, setName] = useState('')
+  function read(file: File) {
+    void file.text().then((body) => {
+      setText(body)
+      setName(file.name)
+      setPreview(file.name.endsWith('.json') ? habitsFromJson(body) : habitsFromCsv(body))
+    })
+  }
+  function parse() {
+    const body = text.trim()
+    if (!body) return
+    setPreview(body.startsWith('[') || body.startsWith('{') ? habitsFromJson(body) : habitsFromCsv(body))
+    setName('Pasted text')
+  }
+  function apply() {
+    if (!preview?.habits.length) return
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => ({ ...d, growth: { ...d.growth, habits: [...d.growth.habits, ...preview.habits] } }))
+    toast(`Added ${preview.habits.length} habit${preview.habits.length > 1 ? 's' : ''}`)
+    setPreview(null)
+    setText('')
+  }
+  return (
+    <details className="card habit-import">
+      <summary>
+        <Upload size={17} /> Import habits from a file
+      </summary>
+      <p className="hint small">
+        Bring habits with their schedules, reminders and snooze settings from a CSV or JSON file. A CSV header looks
+        like <code>name,kind,start,days,target,unit,reason,schedule,reminder,snooze</code>. Nothing is added until you
+        confirm the preview, and past check-ins are not overwritten.
+      </p>
+      <div className="row">
+        <label className="file-field">
+          Choose a file
+          <input
+            type="file"
+            accept=".csv,.json,text/csv,application/json"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file) read(file)
+            }}
+          />
+        </label>
+        <Button tone="text" className="small" onClick={parse} disabled={!text.trim()}>
+          Preview pasted text
+        </Button>
+      </div>
+      <label className="file-field">
+        Or paste a CSV / JSON here
+        <textarea
+          rows={4}
+          value={text}
+          aria-label="Habits CSV or JSON"
+          onChange={(e) => setText(e.target.value)}
+          placeholder="name,kind,start,days,target,unit,schedule,reminder,snooze"
+        />
+      </label>
+      {preview && (
+        <div className="review-panel" role="status">
+          {preview.error ? (
+            <p className="error">{preview.error}</p>
+          ) : (
+            <>
+              <p>
+                {preview.habits.length} habit{preview.habits.length > 1 ? 's' : ''} found{name ? ` in ${name}` : ''}
+                {preview.skipped ? `, ${preview.skipped} row(s) skipped` : ''}. Nothing is saved yet.
+              </p>
+              <ul className="event-list">
+                {preview.habits.slice(0, 6).map((h) => (
+                  <li key={h.id}>
+                    <strong>{h.name}</strong>
+                    <span>
+                      {h.schedule ? `${h.schedule.unit} every ${h.schedule.interval}` : `${h.days.length} days a week`}
+                      {h.reminder ? ` · reminds at ${h.reminder.time}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="row">
+                <Button onClick={apply} disabled={!preview.habits.length || sample}>
+                  <Check size={16} /> Add {preview.habits.length} habit{preview.habits.length > 1 ? 's' : ''}
+                </Button>
+                <Button tone="text" onClick={() => setPreview(null)} type="button">
+                  Cancel
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </details>
+  )
+}
+
 export function HabitsPage() {
   const { data, today, navigate, open } = useApp()
   const [selected, setDay] = useState('')
@@ -251,6 +354,7 @@ export function HabitsPage() {
         <DateSwitch value={day} onChange={(d) => setDay(d === today ? '' : d)} />
         <LinkButton onClick={() => navigate('year')}>{today.slice(0, 4)} plan</LinkButton>
       </div>
+      <HabitImportCard />
       <div className="page-grid">
         <div className="stack">
           <div className="card habit-summary">

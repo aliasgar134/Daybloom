@@ -10,3 +10,6 @@ test-results/
 *.p12
 .env*
 .DS_Store
+
+# scratch build/test harness (not source)
+.tmp/
