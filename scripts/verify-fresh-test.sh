@@ -26,7 +26,10 @@ say() { echo "$*" | tee -a "$log"; }
 say "== apksigner verify (v1/v2/v3 and certificate)"
 "$tools/apksigner" verify --verbose --print-certs "$apk" 2>&1 | tee -a "$log"
 "$tools/apksigner" verify "$apk" >/dev/null || { say "FAIL CLOSED: signature does not verify"; exit 1; }
-signer="$("$tools/apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print $2; exit}')"
+# Captured into variables, not piped into an early-exit reader, so pipefail cannot
+# turn a harmless SIGPIPE into a silent failure.
+certs="$("$tools/apksigner" verify --print-certs "$apk")"
+signer="$(awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print $2; exit}' <<< "$certs")"
 test -n "$signer" || { say "FAIL CLOSED: no signer digest"; exit 1; }
 say "signer SHA-256: $signer"
 if [ "$signer" = "$baseline_signer" ]; then
@@ -40,7 +43,8 @@ say "== zipalign -c -p 4"
 say "zipalign: OK"
 
 say "== aapt2 dump badging"
-badging="$("$tools/aapt2" dump badging "$apk" | head -1)"
+dump="$("$tools/aapt2" dump badging "$apk")"
+badging="${dump%%$'\n'*}"
 say "$badging"
 field() { printf '%s' "$badging" | sed -n "s/.*$1='\([^']*\)'.*/\1/p"; }
 pkg="$(field name)"; vc="$(field versionCode)"; vn="$(field versionName)"
