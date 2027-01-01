@@ -9,23 +9,43 @@ import android.health.connect.AggregateRecordsResponse;
 import android.health.connect.HealthConnectException;
 import android.health.connect.HealthConnectManager;
 import android.health.connect.HealthPermissions;
+import android.health.connect.ReadRecordsRequestUsingFilters;
 import android.health.connect.TimeInstantRangeFilter;
+import android.health.connect.datatypes.ActiveCaloriesBurnedRecord;
 import android.health.connect.datatypes.AggregationType;
+import android.health.connect.datatypes.DistanceRecord;
+import android.health.connect.datatypes.ExerciseSessionRecord;
+import android.health.connect.datatypes.HeartRateRecord;
+import android.health.connect.datatypes.HeartRateVariabilityRmssdRecord;
 import android.health.connect.datatypes.HydrationRecord;
+import android.health.connect.datatypes.OxygenSaturationRecord;
+import android.health.connect.datatypes.RestingHeartRateRecord;
 import android.health.connect.datatypes.SleepSessionRecord;
 import android.health.connect.datatypes.StepsRecord;
+import android.health.connect.datatypes.TotalCaloriesBurnedRecord;
 import android.os.OutcomeReceiver;
 import android.widget.Toast;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Only loaded on Android 14+. User-initiated, foreground aggregates for one check-in. */
+/**
+ * Reads user-authorised Health Connect data for one day. The list of data types
+ * is fixed here and every one of them is opt-in through Android's own
+ * permission screen; a type the user did not allow is simply not requested.
+ * Data from HONOR Health, Mi Fitness or any other app appears here because
+ * those apps chose to write it to Health Connect — Daybloom never pairs with
+ * a watch over Bluetooth and never modifies device data.
+ */
 final class HealthReader {
     private final HealthConnectManager manager;
     private final Executor main;
@@ -33,6 +53,23 @@ final class HealthReader {
     private final Consumer<String> deliver;
     private int pending=1;
     private boolean failed;
+
+    /** One extra metric we may read, with its permission and unit. */
+    private enum Metric {
+        STEPS(HealthPermissions.READ_STEPS),
+        SLEEP(HealthPermissions.READ_SLEEP),
+        HYDRATION(HealthPermissions.READ_HYDRATION),
+        HEART_RATE(HealthPermissions.READ_HEART_RATE),
+        RESTING_HEART_RATE(HealthPermissions.READ_RESTING_HEART_RATE),
+        HRV(HealthPermissions.READ_HEART_RATE_VARIABILITY),
+        OXYGEN(HealthPermissions.READ_OXYGEN_SATURATION),
+        ACTIVE_CALORIES(HealthPermissions.READ_ACTIVE_CALORIES_BURNED),
+        TOTAL_CALORIES(HealthPermissions.READ_TOTAL_CALORIES_BURNED),
+        DISTANCE(HealthPermissions.READ_DISTANCE),
+        EXERCISE(HealthPermissions.READ_EXERCISE);
+        final String permission;
+        Metric(String permission){this.permission=permission;}
+    }
 
     private HealthReader(Context context,String date,Consumer<String> callback){
         manager=context.getSystemService(HealthConnectManager.class);
@@ -45,7 +82,9 @@ final class HealthReader {
         catch(RuntimeException|LinkageError unavailable){return false;}
     }
     static String[] permissions(){
-        return new String[]{HealthPermissions.READ_STEPS,HealthPermissions.READ_SLEEP,HealthPermissions.READ_HYDRATION};
+        List<String> list=new ArrayList<>();
+        for(Metric metric:Metric.values())list.add(metric.permission);
+        return list.toArray(new String[0]);
     }
     private static boolean allowed(Context context,String permission){
         return context.checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;
@@ -53,6 +92,12 @@ final class HealthReader {
     static boolean hasAccess(Context context){
         for(String permission:permissions())if(allowed(context,permission))return true;
         return false;
+    }
+    /** The permissions the user has actually granted, for the Devices screen. */
+    static String[] granted(Context context){
+        List<String> list=new ArrayList<>();
+        for(Metric metric:Metric.values())if(allowed(context,metric.permission))list.add(metric.name());
+        return list.toArray(new String[0]);
     }
     static void manage(Activity activity){
         try{
@@ -70,15 +115,46 @@ final class HealthReader {
         try{
             HealthWindow range=new HealthWindow(date,Instant.now(),ZoneId.systemDefault());
             HealthReader h=new HealthReader(context,date,deliver);
-            if(allowed(context,HealthPermissions.READ_STEPS)){
+            if(allowed(context,Metric.STEPS.permission)){
                 h.total("steps",range.dayStart,range.dayEnd,StepsRecord.STEPS_COUNT_TOTAL,HealthWindow::steps);
             }
-            if(allowed(context,HealthPermissions.READ_SLEEP)){
+            if(allowed(context,Metric.SLEEP.permission)){
                 h.total("sleep",range.sleepStart,range.sleepEnd,SleepSessionRecord.SLEEP_DURATION_TOTAL,HealthWindow::minutes);
+                h.sleepStages(context,range,range.zone);
             }
-            if(allowed(context,HealthPermissions.READ_HYDRATION)){
+            if(allowed(context,Metric.HYDRATION.permission)){
                 h.total("water",range.dayStart,range.dayEnd,HydrationRecord.VOLUME_TOTAL,
                     volume->HealthWindow.milliliters(volume.getInLiters()));
+            }
+            if(allowed(context,Metric.ACTIVE_CALORIES.permission)){
+                h.total("activeCalories",range.dayStart,range.dayEnd,ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
+                    energy->HealthWindow.kilocalories(energy.getInKilocalories()));
+            }
+            if(allowed(context,Metric.TOTAL_CALORIES.permission)){
+                h.total("totalCalories",range.dayStart,range.dayEnd,TotalCaloriesBurnedRecord.TOTAL_CALORIES_BURNED_TOTAL,
+                    energy->HealthWindow.kilocalories(energy.getInKilocalories()));
+            }
+            if(allowed(context,Metric.DISTANCE.permission)){
+                h.total("distance",range.dayStart,range.dayEnd,DistanceRecord.DISTANCE_TOTAL,
+                    distance->HealthWindow.meters(distance.getInMeters()));
+            }
+            if(allowed(context,Metric.EXERCISE.permission)){
+                h.exerciseMinutes(context,range);
+            }
+            if(allowed(context,Metric.HEART_RATE.permission)){
+                h.heartRate(context,range);
+            }
+            if(allowed(context,Metric.RESTING_HEART_RATE.permission)){
+                h.averageSample(context,range,"restingHeartRate",RestingHeartRateRecord.class,
+                    record->record.getBeatsPerMinute());
+            }
+            if(allowed(context,Metric.HRV.permission)){
+                h.averageSample(context,range,"hrv",HeartRateVariabilityRmssdRecord.class,
+                    record->record.getHeartRateVariabilityMillis());
+            }
+            if(allowed(context,Metric.OXYGEN.permission)){
+                h.averageSample(context,range,"oxygen",OxygenSaturationRecord.class,
+                    record->(int)Math.round(record.getPercentage().getValue()*100));
             }
             h.finish();
         }catch(RuntimeException|LinkageError error){deliver.accept("{\"error\":\"unavailable\"}");}
@@ -103,6 +179,159 @@ final class HealthReader {
             });
         }catch(RuntimeException e){failed=true;finish();}
     }
+
+    private interface Sample<T>{int value(T record);}
+
+    /** Latest recorded heart rate in the window, kept as a real measurement. */
+    private void heartRate(Context context,HealthWindow range){
+        pending++;
+        try{
+            ReadRecordsRequestUsingFilters<HeartRateRecord> request=
+                new ReadRecordsRequestUsingFilters.Builder<>(HeartRateRecord.class)
+                    .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
+                        .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
+                    .build();
+            manager.readRecords(request,main,new OutcomeReceiver<List<HeartRateRecord>,HealthConnectException>(){
+                @Override public void onResult(List<HeartRateRecord> records){
+                    try{
+                        Integer latest=null;
+                        int min=Integer.MAX_VALUE,max=0,count=0;
+                        long sum=0;
+                        for(HeartRateRecord record:records){
+                            for(HeartRateRecord.Sample sample:record.getSamples()){
+                                int bpm=(int)Math.round(sample.getBeatsPerMinute());
+                                if(bpm<25||bpm>260)continue;
+                                if(latest==null||sample.getTime().isAfter(lastSample)){latest=bpm;lastSample=sample.getTime();}
+                                min=Math.min(min,bpm);max=Math.max(max,bpm);sum+=bpm;count++;
+                            }
+                        }
+                        if(count>0){
+                            result.put("heartRate",latest);
+                            result.put("heartRateMin",min);
+                            result.put("heartRateMax",max);
+                            result.put("heartRateAvg",(int)Math.round((double)sum/count));
+                            result.put("heartRateSamples",count);
+                        }
+                    }catch(RuntimeException invalid){failed=true;}
+                    finish();
+                }
+                @Override public void onError(HealthConnectException error){failed=true;finish();}
+            });
+        }catch(RuntimeException e){failed=true;finish();}
+    }
+    private Instant lastSample=Instant.EPOCH;
+
+    private <T> void averageSample(Context context,HealthWindow range,String key,Class<T> type,Sample<T> extract){
+        pending++;
+        try{
+            ReadRecordsRequestUsingFilters<T> request=
+                new ReadRecordsRequestUsingFilters.Builder<>(type)
+                    .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
+                        .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
+                    .build();
+            manager.readRecords(request,main,new OutcomeReceiver<List<T>,HealthConnectException>(){
+                @Override public void onResult(List<T> records){
+                    try{
+                        long sum=0;int count=0;
+                        for(T record:records){int value=extract.value(record);if(value>0){sum+=value;count++;}}
+                        if(count>0)result.put(key,(int)Math.round((double)sum/count));
+                    }catch(RuntimeException invalid){failed=true;}
+                    finish();
+                }
+                @Override public void onError(HealthConnectException error){failed=true;finish();}
+            });
+        }catch(RuntimeException e){failed=true;finish();}
+    }
+
+    private void exerciseMinutes(Context context,HealthWindow range){
+        pending++;
+        try{
+            ReadRecordsRequestUsingFilters<ExerciseSessionRecord> request=
+                new ReadRecordsRequestUsingFilters.Builder<>(ExerciseSessionRecord.class)
+                    .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
+                        .setStartTime(range.dayStart).setEndTime(range.dayEnd).build())
+                    .build();
+            manager.readRecords(request,main,new OutcomeReceiver<List<ExerciseSessionRecord>,HealthConnectException>(){
+                @Override public void onResult(List<ExerciseSessionRecord> records){
+                    try{
+                        long millis=0;
+                        JSONArray sessions=new JSONArray();
+                        for(ExerciseSessionRecord record:records){
+                            Duration duration=Duration.between(record.getStartTime(),record.getEndTime());
+                            long minutes=Math.max(0,Math.min(1440,duration.toMinutes()));
+                            millis+=minutes*60000;
+                            JSONObject item=new JSONObject();
+                            item.put("minutes",minutes);
+                            item.put("title",record.getTitle()==null?"Workout":record.getTitle());
+                            item.put("start",record.getStartTime().toString());
+                            item.put("end",record.getEndTime().toString());
+                            if(sessions.length()<10)sessions.put(item);
+                        }
+                        if(millis>0){
+                            result.put("exerciseMinutes",(int)(millis/60000));
+                            result.put("workouts",sessions);
+                        }
+                    }catch(RuntimeException invalid){failed=true;}
+                    finish();
+                }
+                @Override public void onError(HealthConnectException error){failed=true;finish();}
+            });
+        }catch(RuntimeException e){failed=true;finish();}
+    }
+
+    /** Stage durations are the watch's own estimates, summed per stage. */
+    private void sleepStages(Context context,HealthWindow range,ZoneId zone){
+        pending++;
+        try{
+            ReadRecordsRequestUsingFilters<SleepSessionRecord> request=
+                new ReadRecordsRequestUsingFilters.Builder<>(SleepSessionRecord.class)
+                    .setTimeRangeFilter(new TimeInstantRangeFilter.Builder()
+                        .setStartTime(range.sleepStart).setEndTime(range.sleepEnd).build())
+                    .build();
+            manager.readRecords(request,main,new OutcomeReceiver<List<SleepSessionRecord>,HealthConnectException>(){
+                @Override public void onResult(List<SleepSessionRecord> records){
+                    try{
+                        long deep=0,light=0,rem=0,awake=0;
+                        boolean any=false;
+                        Instant earliest=null,latest=null;
+                        for(SleepSessionRecord record:records){
+                            if(earliest==null||record.getStartTime().isBefore(earliest))earliest=record.getStartTime();
+                            if(latest==null||record.getEndTime().isAfter(latest))latest=record.getEndTime();
+                            for(SleepSessionRecord.Stage stage:record.getStages()){
+                                long minutes=Math.max(0,Duration.between(stage.getStartTime(),stage.getEndTime()).toMinutes());
+                                if(minutes==0)continue;
+                                any=true;
+                                switch(stage.getStage()){
+                                    case SleepSessionRecord.STAGE_TYPE_DEEP: deep+=minutes; break;
+                                    case SleepSessionRecord.STAGE_TYPE_REM: rem+=minutes; break;
+                                    case SleepSessionRecord.STAGE_TYPE_AWAKE:
+                                    case SleepSessionRecord.STAGE_TYPE_OUT_OF_BED: awake+=minutes; break;
+                                    case SleepSessionRecord.STAGE_TYPE_LIGHT:
+                                    case SleepSessionRecord.STAGE_TYPE_SLEEPING:
+                                    default: light+=minutes; break;
+                                }
+                            }
+                        }
+                        if(earliest!=null&&latest!=null&&zone!=null){
+                            result.put("sleepStart",earliest.atZone(zone).toLocalDateTime().toString());
+                            result.put("sleepEnd",latest.atZone(zone).toLocalDateTime().toString());
+                        }
+                        if(any){
+                            JSONObject stages=new JSONObject();
+                            stages.put("deep",Math.min(1440,deep));
+                            stages.put("light",Math.min(1440,light));
+                            stages.put("rem",Math.min(1440,rem));
+                            stages.put("awake",Math.min(1440,awake));
+                            result.put("sleepStages",stages);
+                        }
+                    }catch(RuntimeException invalid){failed=true;}
+                    finish();
+                }
+                @Override public void onError(HealthConnectException error){failed=true;finish();}
+            });
+        }catch(RuntimeException e){failed=true;finish();}
+    }
+
     private void finish(){
         if(--pending!=0)return;
         if(failed)result.put("error","unavailable");

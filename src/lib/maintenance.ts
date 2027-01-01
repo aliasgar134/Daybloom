@@ -293,3 +293,81 @@ export function habitConsistency(h: { entries: Record<string, { value?: number; 
 }
 export const lifeToday = () => localDate(new Date())
 export { wearableMetrics }
+
+// ------------------------------------------------- device health capture ---
+export type HealthCaptureResult = {
+  steps?: number
+  sleep?: number
+  water?: number
+  activeCalories?: number
+  totalCalories?: number
+  distance?: number
+  heartRate?: number
+  heartRateMin?: number
+  heartRateMax?: number
+  heartRateAvg?: number
+  heartRateSamples?: number
+  restingHeartRate?: number
+  hrv?: number
+  oxygen?: number
+  exerciseMinutes?: number
+  workouts?: { minutes: number; title: string; start: string; end: string }[]
+  sleepStart?: string
+  sleepEnd?: string
+  sleepStages?: { deep: number; light: number; rem: number; awake: number }
+  error?: string
+}
+// Turn one Health Connect reply for a day into sourced records. Anything the
+// platform did not supply stays absent rather than becoming a zero.
+export function recordsFromHealthCapture(day: string, data: HealthCaptureResult, source = 'health-connect'): WearableRecord[] {
+  const at = `${day}T00:00:00`
+  const add = (metric: string, value: number | undefined, unit: string, end?: string) => {
+    if (value === undefined || !Number.isFinite(value) || value < 0) return
+    records.push({ id: `${source}:${day}:${metric}`, source, metric, day, start: at, end, value, unit, device: 'Health Connect' })
+  }
+  const records: WearableRecord[] = []
+  add('steps', data.steps, 'steps', `${day}T23:59:00`)
+  add('distance', data.distance, 'm', `${day}T23:59:00`)
+  add('active-calories', data.activeCalories, 'kcal', `${day}T23:59:00`)
+  add('total-calories', data.totalCalories, 'kcal', `${day}T23:59:00`)
+  add('heart-rate', data.heartRate, 'bpm')
+  add('resting-heart-rate', data.restingHeartRate, 'bpm')
+  add('hrv', data.hrv, 'ms')
+  add('spo2', data.oxygen, 'percent')
+  add('movement', data.exerciseMinutes, 'min', `${day}T23:59:00`)
+  if (data.sleep !== undefined && data.sleep > 0) {
+    add('sleep', data.sleep, 'min', data.sleepEnd ?? `${day}T23:59:00`)
+    if (data.sleepStages) {
+      const stages = data.sleepStages
+      const total = stages.deep + stages.light + stages.rem + stages.awake
+      if (total > 0)
+        records.push({
+          id: `${source}:${day}:sleep-stages`,
+          source,
+          metric: 'sleep-stages',
+          day,
+          start: data.sleepStart ?? at,
+          end: data.sleepEnd ?? `${day}T23:59:00`,
+          value: stages.deep,
+          unit: 'min',
+          device: 'Health Connect',
+        })
+    }
+  }
+  return records
+}
+export function sleepRecordFromCapture(day: string, data: HealthCaptureResult): SleepRecord | undefined {
+  if (!data.sleep || data.sleep <= 0) return undefined
+  const start = data.sleepStart ? data.sleepStart.slice(0, 19) : `${day}T00:00:00`
+  const end = data.sleepEnd ? data.sleepEnd.slice(0, 19) : `${day}T07:00:00`
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(end)) return undefined
+  return {
+    id: `device:${day}:sleep`,
+    day,
+    start,
+    end,
+    minutes: Math.min(1440, Math.round(data.sleep)),
+    source: 'device',
+    stages: data.sleepStages,
+  }
+}

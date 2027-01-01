@@ -7,6 +7,8 @@ import { emptyData, upgradeData } from '../src/lib/model.ts'
 import { sleepInsights, suggestedBedtime, mergeWearableRecords, recoveryMetrics, urgeWaves, skinStats, putSkinEntry } from '../src/lib/maintenance.ts'
 import { parseFoodItems, waterGoalFor, gramMultiplier } from '../src/lib/nutrition.ts'
 import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progressOf, hasBlocker, expandSeries } from '../src/lib/taskEngine.ts'
+import { recordsFromHealthCapture, sleepRecordFromCapture } from '../src/lib/maintenance.ts'
+import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
 import { catalog } from './helpers.ts'
 import type { SleepRecord, WearableRecord } from '../src/lib/life.ts'
 
@@ -194,4 +196,46 @@ test('quick add tokens, quadrants, subtasks and dependencies behave', () => {
   const series = expandSeries({ ...task, series: { id: 's', rule: 'daily' } }, '2027-01-01', 3)
   assert.equal(series.length, 3)
   assert.equal(series[1].day, '2027-01-02')
+})
+
+test('Health Connect captures become sourced records and never fake zeroes', () => {
+  const records = recordsFromHealthCapture(today, {
+    steps: 4200,
+    heartRate: 72,
+    restingHeartRate: 58,
+    hrv: 41,
+    oxygen: 97,
+    activeCalories: 310,
+    distance: 3100,
+    exerciseMinutes: 22,
+    sleep: 430,
+    sleepStart: '2026-12-31T23:10:00',
+    sleepEnd: '2027-01-01T06:20:00',
+    sleepStages: { deep: 90, light: 220, rem: 100, awake: 20 },
+  })
+  const metrics = records.map((r) => r.metric)
+  assert.ok(metrics.includes('steps'))
+  assert.ok(metrics.includes('heart-rate'))
+  assert.ok(metrics.includes('sleep-stages'))
+  assert.ok(records.every((r) => r.source === 'health-connect' && r.day === today))
+  const partial = recordsFromHealthCapture(today, { steps: 100 })
+  assert.equal(partial.length, 1, 'missing metrics are absent, not zero')
+  const night = sleepRecordFromCapture(today, { sleep: 430, sleepStart: '2026-12-31T23:10:00', sleepEnd: '2027-01-01T06:20:00' })
+  assert.equal(night?.minutes, 430)
+  assert.equal(night?.source, 'device')
+  assert.equal(sleepRecordFromCapture(today, {}), undefined)
+})
+
+test('a CSV export imports only rows with a date and a number', () => {
+  const csv = 'date,steps,heart rate,distance (km),sleep (minutes)\n2027-01-01,4200,72,3.1,430\nnot-a-date,12,3,4,5\n2026-12-31,,,2.4,410\n'
+  const parsed = csvToWearableRecords(csv, 'manual', 'honor-export.csv')
+  assert.equal(parsed.error, undefined)
+  assert.equal(parsed.skipped, 1)
+  const steps = parsed.records.find((r) => r.metric === 'steps' && r.day === '2027-01-01')
+  assert.equal(steps?.value, 4200)
+  const distance = parsed.records.find((r) => r.metric === 'distance' && r.day === '2026-12-31')
+  assert.equal(distance?.unit, 'km')
+  assert.equal(distance?.value, 2.4)
+  const missing = csvToWearableRecords('steps,heart rate\n1,2\n')
+  assert.ok(missing.error)
 })

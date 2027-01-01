@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Activity, CheckCircle2, CircleAlert, HeartPulse, RefreshCw, Watch } from 'lucide-react'
 import { Button } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { offset, formatDate } from '../lib/dates.ts'
-import { mergeWearableRecords, wearableMetrics, wearableTrend } from '../lib/maintenance.ts'
+import { mergeWearableRecords, recordsFromHealthCapture, sleepRecordFromCapture, wearableMetrics, wearableTrend, type HealthCaptureResult } from '../lib/maintenance.ts'
 import { newId } from '../lib/model.ts'
 import type { WearableConnection, WearableRecord } from '../lib/life.ts'
-import { healthConnect, healthSupported } from '../lib/device.ts'
+import { device, healthConnect, healthSupported } from '../lib/device.ts'
+import { csvToWearableRecords } from '../lib/healthCsv.ts'
 
 const metricLabels: Record<string, { label: string; unit: string }> = {
   steps: { label: 'Steps', unit: 'steps' },
@@ -52,12 +53,100 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
   const wearables = data.life?.wearables ?? { connections: [], records: [], enabled: false }
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => offset(today, -6 + i)), [today])
   const [expanded, setExpanded] = useState<string>('')
+  const [importNotice, setImportNotice] = useState('')
+  const [lastImport, setLastImport] = useState(0)
   const healthy = useMemo(() => (healthConnect ? healthConnect.permissions() : []), [])
   const bridge = healthSupported
 
   function mutate(fn: (w: typeof wearables) => typeof wearables) {
     if (sample) return toast('Sample space is read-only.')
     update((d) => (d.life ? { ...d, life: { ...d.life, wearables: fn(d.life.wearables) } } : d))
+  }
+  useEffect(() => {
+    function receive(event: Event) {
+      const info = (event as CustomEvent<HealthCaptureResult>).detail
+      if (!info) return
+      setLastImport(Date.now())
+      const records = recordsFromHealthCapture(today, info)
+      if (!records.length) {
+        setImportNotice(
+          info.error === 'permission'
+            ? 'Health Connect did not allow the reading. Nothing was saved.'
+            : 'No watch readings found for today. Nothing was saved.',
+        )
+        return
+      }
+      mutate((w) => {
+        const merged = mergeWearableRecords(w.records, records)
+        return {
+          ...w,
+          enabled: true,
+          records: merged.records,
+          connections: w.connections.map((c) =>
+            c.kind === 'health-connect' || c.kind === 'honor' || c.kind === 'redmi'
+              ? { ...c, connected: true, lastSync: Date.now(), error: undefined }
+              : c,
+          ),
+        }
+      })
+      const night = sleepRecordFromCapture(today, info)
+      update((d) => {
+        const health = { ...d.health }
+        const patch: typeof health[string] & { wake?: string } = { ...health[today] }
+        if (info.steps !== undefined) patch.steps = info.steps
+        if (info.water !== undefined) patch.water = info.water
+        if (info.sleep !== undefined) patch.sleep = info.sleep
+        if (info.sleepEnd) patch.wake = info.sleepEnd.slice(11, 16)
+        health[today] = patch
+        let life = d.life
+        if (life && night) {
+          const existing = (life.sleep[today] ?? []).filter((r) => r.id !== night.id)
+          life = { ...life, sleep: { ...life.sleep, [today]: [...existing, night] } }
+        }
+        return { ...d, health, life }
+      })
+      setImportNotice(`${records.length} reading${records.length > 1 ? 's' : ''} saved from Health Connect with source and time.`)
+    }
+    window.addEventListener('bloom-health', receive)
+    return () => window.removeEventListener('bloom-health', receive)
+  })
+  useEffect(() => {
+    function receive(event: Event) {
+      const info = (event as CustomEvent<{ text?: string; name?: string; error?: string }>).detail
+      setLastImport(Date.now())
+      if (!info?.text) {
+        setImportNotice(info?.error === 'unreadable' ? 'That file could not be read.' : 'Import cancelled.')
+        return
+      }
+      const parsed = csvToWearableRecords(info.text, 'manual', info.name || 'Exported file')
+      if (parsed.error) {
+        setImportNotice(parsed.error)
+        return
+      }
+      mutate((w) => ({ ...w, enabled: true, records: mergeWearableRecords(w.records, parsed.records).records }))
+      setImportNotice(`${parsed.records.length} reading(s) imported${parsed.skipped ? `, ${parsed.skipped} skipped` : ''}. Source and day are kept with each value.`)
+    }
+    window.addEventListener('bloom-importFile', receive)
+    return () => window.removeEventListener('bloom-importFile', receive)
+  })
+  function readFromHealthConnect() {
+    if (!healthSupported) {
+      setImportNotice('Health Connect is not available on this device or Android version.')
+      return
+    }
+    setImportNotice('Waiting for Health Connect…')
+    try {
+      device?.importHealth(today)
+    } catch {
+      setImportNotice('Health Connect could not be opened.')
+    }
+  }
+  function importFile() {
+    if (!device?.importFile) {
+      setImportNotice('Choose a CSV file with the standard file picker on this device instead.')
+      return
+    }
+    device.importFile('text/csv')
   }
   function connect(kind: WearableConnection['kind'], label: string) {
     if (kind === 'health-connect' || kind === 'honor' || kind === 'redmi') {
@@ -120,6 +209,9 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
           <p>Honor Watch first, then Redmi Watch and anything else that shares with Health Connect.</p>
         </div>
         <div className="actions">
+          <Button onClick={readFromHealthConnect}>
+            <HeartPulse size={16} /> Read Health Connect
+          </Button>
           <Button tone="pale" onClick={sync} disabled={syncing}>
             <RefreshCw size={16} className={syncing ? 'spin' : ''} /> {syncing ? 'Syncing…' : 'Sync now'}
           </Button>
@@ -127,6 +219,12 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
       </header>
       {panels}
 
+      {importNotice && (
+        <p className="hint small" role="status">
+          {importNotice}
+          {lastImport > 0 ? ` · ${new Date(lastImport).toLocaleTimeString()}` : ''}
+        </p>
+      )}
       <section className="card status-card">
         <div className="spread">
           <div>
@@ -183,9 +281,14 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
                   </ul>
                 )}
                 {v.kind === 'manual' && (
-                  <Button tone="pale" className="small" onClick={addManual}>
-                    <Activity size={15} /> Add steps today
-                  </Button>
+                  <div className="row">
+                    <Button tone="pale" className="small" onClick={addManual}>
+                      <Activity size={15} /> Add steps today
+                    </Button>
+                    <Button tone="text" className="small" onClick={importFile}>
+                      Import a CSV export
+                    </Button>
+                  </div>
                 )}
               </li>
             )

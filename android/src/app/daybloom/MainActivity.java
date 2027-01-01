@@ -26,7 +26,9 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -35,12 +37,43 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** A single trusted, bundled origin. The APK has no INTERNET permission. */
 public final class MainActivity extends Activity {
     private static final String ORIGIN="https://appassets.androidplatform.net/";
-    private static final int NOTIFICATIONS=101, EXPORT=102, IMPORT=103, HEALTH=104;
+    private static final int NOTIFICATIONS=101, EXPORT=102, IMPORT=103, HEALTH=104, PICK_DATA=105;
+    private String importMime;
+    private void pickImport(String mime){
+        try{
+            importMime=mime;
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType(mime),PICK_DATA);
+        }catch(RuntimeException e){toast("No file picker available");}
+    }
+    private void deliverImport(Uri uri){
+        if(uri==null){dispatch("importFile","{\"error\":\"cancelled\"}");return;}
+        Uri source=uri;
+        worker.execute(()->{
+            try(InputStream input=getContentResolver().openInputStream(source)){
+                if(input==null)throw new IOException();
+                java.io.ByteArrayOutputStream buffer=new java.io.ByteArrayOutputStream();
+                byte[] chunk=new byte[8192];
+                int read,total=0;
+                while((read=input.read(chunk))!=-1){
+                    total+=read;
+                    if(total>4_000_000)throw new IOException();
+                    buffer.write(chunk,0,read);
+                }
+                String text=new String(buffer.toByteArray(),StandardCharsets.UTF_8);
+                JSONObject payload=new JSONObject();
+                payload.put("text",text);
+                payload.put("name",source.getLastPathSegment()==null?"export":source.getLastPathSegment());
+                dispatch("importFile",payload.toString());
+            }catch(IOException|RuntimeException failure){dispatch("importFile","{\"error\":\"unreadable\"}");}
+        });
+    }
     private String healthDay;
     private WebView web;
     private ActivityReader reader;
@@ -266,6 +299,8 @@ public final class MainActivity extends Activity {
         if(request==IMPORT&&selectedFile!=null){
             selectedFile.onReceiveValue(uri==null?null:new Uri[]{uri});
             selectedFile=null;
+        }else if(request==PICK_DATA){
+            deliverImport(uri);
         }else if(request==EXPORT){
             String contents=exportContents;
             exportContents=null;
@@ -282,6 +317,16 @@ public final class MainActivity extends Activity {
     }
     public final class Device {
         @JavascriptInterface public boolean healthSupported(){return healthAvailable();}
+        /** Metrics the user has actually allowed, so the UI never claims more. */
+        @JavascriptInterface public String healthPermissions(){
+            if(!healthAvailable())return "[]";
+            try{return new JSONArray(java.util.Arrays.asList(HealthReader.granted(MainActivity.this))).toString();}
+            catch(LinkageError|RuntimeException e){return "[]";}
+        }
+        /** Hand the web app a user-picked CSV or JSON export without uploading it. */
+        @JavascriptInterface public void importFile(String kind){
+            runOnUiThread(()->pickImport(kind==null?"text/csv":kind));
+        }
         @JavascriptInterface public void importHealth(String date){
             runOnUiThread(()->requestHealth(date));
         }

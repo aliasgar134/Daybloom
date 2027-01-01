@@ -19,6 +19,7 @@ interface Device {
   privateMode?(active: boolean): void
   saveFile(json: string): void
   saveTally?(csv: string): void
+  importFile?(mime: string): void
 }
 declare global {
   interface Window {
