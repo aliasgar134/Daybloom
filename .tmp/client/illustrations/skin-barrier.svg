@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 240" width="420" height="240" role="img" aria-label="A gentle routine of cleanse, moisturise and sunscreen">
+  <title>A gentle routine</title>
+  <desc>An original Daybloom illustration of three gentle steps: cleanse, moisturise and sunscreen.</desc>
+  <rect width="420" height="240" rx="26" fill="#fdf6ef"/>
+  <g font-family="Plus Jakarta Sans, DM Sans, sans-serif" text-anchor="middle">
+    <g transform="translate(88 118)">
+      <circle r="44" fill="#ffffff" stroke="#e0b78a" stroke-width="3"/>
+      <path d="M-16 -6 q16 -18 32 0 q-16 10 -32 0" fill="#f0d7b8"/>
+      <text y="30" font-size="12" font-weight="700" fill="#6b4a13">Cleanse</text>
+      <text y="-22" font-size="10" fill="#8d7a63">gentle, once or twice</text>
+    </g>
+    <g transform="translate(210 118)">
+      <circle r="44" fill="#ffffff" stroke="#7fb39a" stroke-width="3"/>
+      <path d="M-18 6 q18 -26 36 0 z" fill="#cfe6da"/>
+      <text y="30" font-size="12" font-weight="700" fill="#25604a">Moisturise</text>
+      <text y="-22" font-size="10" fill="#8d7a63">fragrance free if sensitive</text>
+    </g>
+    <g transform="translate(332 118)">
+      <circle r="44" fill="#ffffff" stroke="#e6c35a" stroke-width="3"/>
+      <circle r="14" fill="#ffe6a1"/>
+      <g stroke="#e6c35a" stroke-width="3" stroke-linecap="round">
+        <line x1="0" y1="-24" x2="0" y2="-19"/><line x1="17" y1="-17" x2="14" y2="-14"/><line x1="24" y1="0" x2="19" y2="0"/>
+      </g>
+      <text y="30" font-size="12" font-weight="700" fill="#7a5a10">Sunscreen</text>
+      <text y="-22" font-size="10" fill="#8d7a63">every morning</text>
+    </g>
+  </g>
+  <text x="210" y="212" text-anchor="middle" font-family="Plus Jakarta Sans, DM Sans, sans-serif" font-size="10" fill="#8d7a63">One new product at a time. Severe, painful or scarring acne needs a dermatologist.</text>
+</svg>
