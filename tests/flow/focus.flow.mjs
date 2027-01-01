@@ -79,19 +79,25 @@ persisted = stored().focus
 ok(persisted.mode === 'break', 'the right answer starts the break')
 ok(persisted.endsAt - persisted.startedAt === 10 * 60_000, 'the break lasts the chosen 10 minutes')
 
+// A closed jsdom window no longer exposes storage. Snapshot before closing
+// and use the new window's event constructors and input setters after reload.
+function reload() {
+  const journal = app.stored()
+  app.w.close()
+  app = boot(journal)
+}
 // 5. Reload mid-break: the break is still running from saved times.
-app.w.close()
-app = boot(stored())
+reload()
 clock = fakeClock(app.w, clock.offset())
 await app.openTool('Screen time')
 await app.waitFor(() => app.doc.querySelector('.focus-guard'), 'guard after reload')
 ok(app.doc.querySelector('.focus-guard').textContent.includes('Break until'), 'a reload mid-break keeps the break')
 
 // 6. Extend once (limited to two), then override for an emergency.
-click(app.byText('button', '+5 min'))
+app.click(app.byText('button', '+5 min'))
 await app.sleep(150)
 ok(app.stored().focus.extensions === 1, 'one extension is recorded')
-click(app.byText('button', 'Emergency access'))
+app.click(app.byText('button', 'Emergency access'))
 await app.sleep(150)
 const overridden = app.stored().focus
 ok(overridden.mode === 'override', 'emergency access switches to an override')
@@ -101,18 +107,17 @@ ok(app.doc.body.textContent.includes('Emergency access started'), 'the override 
 
 // 7. Expiry: after the override ends, the guard returns by itself, even after a reload.
 clock.advance(11 * 60_000)
-app.w.close()
-app = boot(app.stored())
+reload()
 clock = fakeClock(app.w, clock.offset())
 await app.openTool('Screen time')
 await app.waitFor(() => app.doc.querySelector('.focus-guard'), 'guard after expiry')
 ok(app.doc.querySelector('.focus-guard').textContent.includes('Focus is guarded'), 'the override ends and returns to guarded by itself')
 
 // 8. Delayed edit: loosening the limit waits, and can be undone before it takes effect.
-click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
+app.click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
 await app.sleep(200)
-setValue(app.label('Daily minutes'), '60')
-click(app.byText('button', 'Save limit'))
+app.setValue(app.label('Daily minutes'), '60')
+app.click(app.byText('button', 'Save limit'))
 await app.sleep(200)
 let state = app.stored()
 ok(state.focus.pending.length === 1, 'a loosening is queued, not applied')
@@ -120,21 +125,20 @@ ok(state.limits[0].minutes === 30, 'the limit is still 30 while the loosening wa
 ok(app.doc.body.textContent.includes('Loosening saved'), 'the wait is announced')
 const undo = app.doc.querySelector('button[aria-label="Undo loosening for Reels"]')
 ok(!!undo, 'the waiting change can be undone from the card')
-click(undo)
+app.click(undo)
 await app.sleep(150)
 ok(app.stored().focus.pending.length === 0, 'undo removes the waiting change')
 
 // Queue again and let the wait end. The change applies once, and a reload keeps it.
-click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
+app.click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
 await app.sleep(200)
-setValue(app.label('Daily minutes'), '60')
-click(app.byText('button', 'Save limit'))
+app.setValue(app.label('Daily minutes'), '60')
+app.click(app.byText('button', 'Save limit'))
 await app.sleep(200)
 clock.advance(61 * 60_000)
 await sleep(0)
 await app.sleep(200)
-app.w.close()
-app = boot(app.stored())
+reload()
 clock = fakeClock(app.w, clock.offset())
 await app.openTool('Screen time')
 await app.waitFor(() => app.doc.querySelector('.focus-guard'), 'guard after wait')
@@ -144,10 +148,10 @@ ok(state.limits[0].minutes === 60, 'the loosening applies once the wait has ende
 ok(state.focus.pending.length === 0, 'nothing is left waiting')
 
 // 9. Tightening is immediate: it saves straight away.
-click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
+app.click(app.doc.querySelector('button[aria-label="Daily limit for Reels"]'))
 await app.sleep(200)
-setValue(app.label('Daily minutes'), '20')
-click(app.byText('button', 'Save limit'))
+app.setValue(app.label('Daily minutes'), '20')
+app.click(app.byText('button', 'Save limit'))
 await app.sleep(200)
 ok(app.stored().limits[0].minutes === 20, 'tightening applies at once')
 

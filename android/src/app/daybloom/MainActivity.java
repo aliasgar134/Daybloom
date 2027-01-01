@@ -281,7 +281,7 @@ public final class MainActivity extends Activity {
         if(healthDay==null||!healthAvailable())return;
         String date=healthDay;
         healthDay=null;
-        HealthReader.read(this,date,result->dispatch("health",result));
+        HealthReader.read(getApplicationContext(),date,worker,result->dispatch("health",result));
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
