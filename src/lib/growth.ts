@@ -3,6 +3,16 @@ export const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as con
 export const everyDay = [1, 2, 3, 4, 5, 6, 0]
 export type HabitKind = 'build' | 'avoid' | 'count'
 export type HabitLog = { value?: number; rest?: boolean; note?: string }
+// Flexible schedule ported from Streak's ScheduleUnit (days/weeks/months)
+// with interval support. `days` still carries the weekdays for weekly plans.
+export type HabitSchedule = {
+  unit: 'days' | 'weeks' | 'months'
+  interval: number
+  monthDay?: number
+  fromLastDone?: boolean
+}
+export type HabitGoal = { from: string; target: number; unit?: string }
+export type HabitReminder = { time: string; snooze?: 5 | 10 | 15 }
 export type Habit = {
   id: string
   name: string
@@ -14,6 +24,14 @@ export type Habit = {
   reason: string
   entries: Record<string, HabitLog>
   pauses: { start: string; end?: string }[]
+  schedule?: HabitSchedule
+  goalHistory?: HabitGoal[]
+  reminder?: HabitReminder
+  color?: string
+  icon?: string
+  pinned?: boolean
+  archived?: boolean
+  photo?: boolean
 }
 export type Step = { id: string; title: string; done: boolean }
 export type Resolution = {
@@ -96,8 +114,77 @@ export function togglePause(habit: Habit, today: string): Habit {
   if (current.start < today) pauses.push({ start: current.start, end: offset(today, -1) })
   return { ...habit, pauses }
 }
+const dayDiff = (a: string, b: string) => Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86400000)
+export function weekStartOf(day: string) {
+  const d = dateOf(day)
+  return offset(day, -((d.getDay() + 6) % 7))
+}
 export function isScheduled(h: Habit, day: string) {
-  return day >= h.start && h.days.includes(dateOf(day).getDay())
+  if (h.archived || day < h.start) return false
+  const s = h.schedule
+  if (!s || s.unit === 'days') {
+    if (!h.days.length) return false
+    if (s && s.interval > 1) {
+      const diff = dayDiff(h.start, day)
+      return diff >= 0 && diff % s.interval === 0
+    }
+    return h.days.includes(dateOf(day).getDay())
+  }
+  if (s.unit === 'weeks') {
+    if (!h.days.includes(dateOf(day).getDay())) return false
+    if (!s.interval || s.interval <= 1) return true
+    const weeks = Math.floor(dayDiff(weekStartOf(h.start), weekStartOf(day)) / 7)
+    return weeks >= 0 && weeks % s.interval === 0
+  }
+  // monthly: a fixed day of the month, or the weekday of the anchor date
+  // when no month day was chosen (matching Streak's monthly habit).
+  const target = s.monthDay
+  if (target) return dateOf(day).getDate() === target
+  return dateOf(day).getDay() === dateOf(h.start).getDay()
+}
+export function scheduleText(h: Habit) {
+  const s = h.schedule
+  if (!s || (s.unit === 'days' && (!s.interval || s.interval <= 1)))
+    return h.days.length === 7 ? 'Every day' : h.days.map((d) => weekdays[d]).join(' ')
+  if (s.unit === 'days') return `Every ${s.interval} days`
+  if (s.unit === 'weeks') return `Every ${s.interval} week${s.interval > 1 ? 's' : ''} on ${h.days.map((d) => weekdays[d]).join(' ')}`
+  return `Day ${s.monthDay ?? h.start.slice(8)} of every ${s.interval > 1 ? s.interval + ' months' : 'month'}`
+}
+export function habitStats(h: Habit, today: string) {
+  const first = h.start
+  let scheduled = 0
+  let done = 0
+  let missed = 0
+  let rested = 0
+  let total = 0
+  let logged = 0
+  for (let d = first; d <= today; d = offset(d, 1)) {
+    const m = mark(h, d)
+    if (m === 'done') {
+      done++
+      logged++
+    } else if (m === 'miss') missed++
+    else if (m === 'part') logged++
+    else if (m === 'rest') rested++
+    else if (m === 'open' && d !== today) missed++
+    if (['done', 'miss', 'part', 'rest', 'open'].includes(m)) scheduled++
+  }
+  for (const v of Object.values(h.entries)) {
+    total += v.value ?? 0
+  }
+  const { current, best } = runs(h, today)
+  return {
+    scheduled,
+    done,
+    missed,
+    rested,
+    logged,
+    current,
+    best,
+    rate: scheduled ? done / scheduled : 0,
+    total,
+    average: logged ? total / logged : 0,
+  }
 }
 export function mark(h: Habit, day: string) {
   if (!isScheduled(h, day)) return 'off'
@@ -112,6 +199,32 @@ export function logHabit(h: Habit, day: string, log: HabitLog) {
   if (!log.rest && !log.note && log.value == null) delete entries[day]
   else entries[day] = log
   return { ...h, entries }
+}
+export function setGoal(h: Habit, day: string, target: number, unit?: string): Habit {
+  if (target < 1 || target === h.target) return h
+  const before = goalOn(h, day)
+  // Keep the previous goal anchored so older days still resolve to it.
+  const history = [...(h.goalHistory ?? []).filter((g) => g.from !== day), { from: day, target, unit: unit ?? h.unit }]
+  return {
+    ...h,
+    target,
+    unit: unit ?? h.unit,
+    goalHistory: [{ from: h.start, target: before.target, unit: before.unit }, ...history].slice(-2000),
+  }
+}
+export function goalOn(h: Habit, day: string) {
+  // The habit's own target is the goal at its start date, so a target changed
+  // on a later day never rewrites the goal of an earlier day.
+  const history = [
+    { from: h.start, target: h.target, unit: h.unit },
+    ...(h.goalHistory ?? []).map((g) => ({ unit: h.unit, ...g })),
+  ]
+    .filter((g) => g.from <= day)
+    .sort((a, b) => (a.from < b.from ? -1 : 1))
+  return history.length ? history[history.length - 1] : { from: h.start, target: h.target, unit: h.unit }
+}
+export function archiveHabit(h: Habit, archived = true): Habit {
+  return { ...h, archived }
 }
 // A missed scheduled day breaks a run. Rest days, off days and pauses
 // do not, and an unfinished check-in today can still be completed.
@@ -239,7 +352,30 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
             (l.value === undefined || count(l.value, h.kind === 'count' ? 10000000 : 1)) &&
             (l.rest === undefined || typeof l.rest === 'boolean') &&
             (l.note === undefined || text(l.note, 500)),
-        ),
+        ) &&
+        (h.schedule === undefined ||
+          (plain(h.schedule) &&
+            ['days', 'weeks', 'months'].includes(h.schedule.unit) &&
+            count(h.schedule.interval, 900) &&
+            h.schedule.interval >= 1 &&
+            (h.schedule.monthDay === undefined || (count(h.schedule.monthDay, 31) && h.schedule.monthDay >= 1)) &&
+            (h.schedule.fromLastDone === undefined || typeof h.schedule.fromLastDone === 'boolean'))) &&
+        (h.goalHistory === undefined ||
+          (Array.isArray(h.goalHistory) &&
+            h.goalHistory.length <= 2000 &&
+            h.goalHistory.every(
+              (g) => plain(g) && day(g.from) && count(g.target, 1000000) && g.target >= 1 && (g.unit === undefined || text(g.unit, 20)),
+            ))) &&
+        (h.reminder === undefined ||
+          (plain(h.reminder) &&
+            text(h.reminder.time, 5) &&
+            /^([01]\d|2[0-3]):[0-5]\d$/.test(h.reminder.time) &&
+            (h.reminder.snooze === undefined || [5, 10, 15].includes(h.reminder.snooze)))) &&
+        (h.color === undefined || text(h.color, 20)) &&
+        (h.icon === undefined || text(h.icon, 40)) &&
+        (h.pinned === undefined || typeof h.pinned === 'boolean') &&
+        (h.archived === undefined || typeof h.archived === 'boolean') &&
+        (h.photo === undefined || typeof h.photo === 'boolean'),
     )
   )
 }

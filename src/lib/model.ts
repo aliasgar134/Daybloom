@@ -1,6 +1,7 @@
 import { freshLedger, type Ledger } from './money.ts'
 import { freshDiet, type Diet } from './food.ts'
 import { freshGrowth, type Growth } from './growth.ts'
+import { freshLifeData, type LifeData } from './life.ts'
 import type { AppLimit } from './limits.ts'
 export const categories = ['Health', 'Work', 'Personal', 'Study', 'Mindfulness'] as const
 export type Category = (typeof categories)[number]
@@ -17,6 +18,18 @@ export type Task = {
   planStep?: { goal: string; step: string }
   series?: { id: string; rule: import('./repetition.ts').RepeatRule }
   sample?: boolean
+  notesDone?: boolean
+  status?: 'todo' | 'doing' | 'waiting' | 'done'
+  priority?: 0 | 1 | 2 | 3
+  section?: string
+  subtasks?: { id: string; title: string; done: boolean }[]
+  dependsOn?: string[]
+  tags?: string[]
+  estimate?: number
+  pinned?: boolean
+  subjectId?: string
+  reminder?: string
+  template?: boolean
 }
 export type TaskDraft = Partial<Task> & { repeat?: import('./repetition.ts').RepeatDraft }
 export const moods = ['Rough', 'Low', 'Okay', 'Good', 'Great'] as const
@@ -57,7 +70,7 @@ export interface Data {
   growth: Growth
   diet: Diet
   ledger: Ledger
-  version: 1
+  version: 2
   name: string
   avatar: 'alex' | 'initial' | 'flower'
   goals: Goals
@@ -69,6 +82,7 @@ export interface Data {
   feedback: Feedback[]
   seen: string[]
   reminders: boolean
+  life?: LifeData
 }
 export interface Day {
   stamp: string
@@ -82,7 +96,7 @@ export const emptyData = (name = ''): Data => ({
   growth: freshGrowth(),
   diet: freshDiet(),
   ledger: freshLedger(),
-  version: 1,
+  version: 2,
   name,
   avatar: 'initial',
   goals: { ...defaultGoals },
@@ -93,7 +107,21 @@ export const emptyData = (name = ''): Data => ({
   feedback: [],
   seen: [],
   reminders: false,
+  life: freshLifeData(),
 })
+
+// A v1 journal is upgraded in place: every existing record is kept and the
+// new Life OS collections start empty. Unknown or damaged fields are dropped
+// rather than blocking the restore.
+export function upgradeData(value: Data): Data {
+  if (value.version === 2 && value.life) return value
+  const life = freshLifeData()
+  if (value.life) {
+    // Keep whatever survives validation; records.ts validates the result.
+    return { ...value, version: 2, life: { ...life, ...value.life } }
+  }
+  return { ...value, version: 2, life }
+}
 export function newId() {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
   return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')

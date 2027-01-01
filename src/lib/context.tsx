@@ -9,13 +9,30 @@ export const pageNames = {
   today: 'Today',
   screen: 'Screen time',
   tasks: 'Tasks',
+  plan: 'Plan',
   health: 'Health',
+  sleep: 'Sleep',
   bloom: 'Bloom AI',
+  focus: 'Focus',
   tally: 'Tally',
   food: 'Food diary',
   habits: 'Habits',
+  recovery: 'Recovery',
+  skin: 'Skin',
+  knowledge: 'Knowledge',
+  study: 'Study',
+  wearables: 'Devices',
   calendar: 'Calendar',
   year: 'New Year plan',
+  life: '2027 plan',
+}
+// Pages are grouped so the tools sheet and the desktop nav stay readable as
+// Daybloom grows, instead of one long row of tabs.
+export const navGroups: Record<string, Page[]> = {
+  Day: ['today', 'plan', 'focus', 'bloom'],
+  Wellbeing: ['screen', 'health', 'sleep', 'habits', 'recovery', 'skin'],
+  Life: ['food', 'tally', 'calendar', 'knowledge', 'study'],
+  Plan: ['year', 'life', 'wearables'],
 }
 export type Page = keyof typeof pageNames
 export type Panel =

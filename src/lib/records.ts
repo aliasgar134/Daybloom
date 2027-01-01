@@ -16,6 +16,8 @@ import { validGrowth } from './growth.ts'
 import { validLimits } from './limits.ts'
 import { privateKey } from './private.ts'
 import { validRule } from './repetition.ts'
+import { validLifeData } from './life.ts'
+import { upgradeData } from './model.ts'
 
 const PREFIX = 'daybloom.v1'
 const key = (sample: boolean) => PREFIX + (sample ? '.sample' : '.journal')
@@ -107,7 +109,21 @@ function validTask(t: Task) {
     typeof t.important === 'boolean' &&
     validDate(t.day) &&
     validTime(t.time) &&
-    categories.includes(t.category)
+    categories.includes(t.category) &&
+    (t.status === undefined || ['todo', 'doing', 'waiting', 'done'].includes(t.status)) &&
+    (t.priority === undefined || int(t.priority, 0, 3)) &&
+    (t.section === undefined || str(t.section, 60)) &&
+    (t.notesDone === undefined || typeof t.notesDone === 'boolean') &&
+    (t.subtasks === undefined ||
+      (arr(t.subtasks, 60) &&
+        t.subtasks.every((s: unknown) => plain(s) && str((s as { id: string }).id, 100) && str((s as { title: string }).title, 160) && typeof (s as { done: boolean }).done === 'boolean'))) &&
+    (t.dependsOn === undefined || (arr(t.dependsOn, 40) && t.dependsOn.every((d: unknown) => str(d, 100)))) &&
+    (t.tags === undefined || (arr(t.tags, 20) && t.tags.every((g: unknown) => str(g, 40)))) &&
+    (t.estimate === undefined || int(t.estimate, 1, 1440)) &&
+    (t.pinned === undefined || typeof t.pinned === 'boolean') &&
+    (t.subjectId === undefined || str(t.subjectId, 100)) &&
+    (t.reminder === undefined || validTime(t.reminder)) &&
+    (t.template === undefined || typeof t.template === 'boolean')
   )
 }
 function validSession(s: Session) {
@@ -139,11 +155,14 @@ function validFeedback(f: Feedback) {
   )
 }
 export function parseRecords(text: string, local = false): Data {
-  check(text.length < 10_000_000)
-  const value: Data = JSON.parse(text)
+  check(text.length < 24_000_000)
+  const raw: unknown = JSON.parse(text)
+  check(plain(raw))
+  const version: unknown = (raw as { version?: unknown }).version
+  check(version === 1 || version === 2)
+  const value = raw as Data
   check(
     plain(value) &&
-      value.version === 1 &&
       str(value.name, 40) &&
       ['initial', 'alex', 'flower'].includes(value.avatar),
   )
@@ -174,11 +193,13 @@ export function parseRecords(text: string, local = false): Data {
   check(value.diet === undefined || validDiet(value.diet, validDate))
   check(value.growth === undefined || validGrowth(value.growth, validDate))
   check(value.limits === undefined || validLimits(value.limits))
+  check(value.life === undefined || validLifeData(value.life))
+  const upgraded = upgradeData(value)
   return {
     ...emptyData(),
-    ...value,
-    timer: local ? value.timer : undefined,
-    reminders: local && value.reminders === true,
-    limitReminders: local && value.limitReminders === true,
+    ...upgraded,
+    timer: local ? upgraded.timer : undefined,
+    reminders: local && upgraded.reminders === true,
+    limitReminders: local && upgraded.limitReminders === true,
   }
 }

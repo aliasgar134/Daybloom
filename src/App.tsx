@@ -3,7 +3,6 @@ import {
   ArrowRight,
   Bell,
   BellRing,
-  BookOpen,
   CalendarDays,
   CheckCheck,
   ChevronDown,
@@ -24,10 +23,10 @@ import { clock, duration, formatDate, greeting } from './lib/dates.ts'
 import { dailyTasks, type Data } from './lib/model.ts'
 import { hasJournal } from './lib/records.ts'
 import { ScreenCard, ScreenPage, UsageSheet } from './features/Screen.tsx'
-import { TaskCard, TaskSheet, TasksPage } from './features/Tasks.tsx'
+import { TaskCard, TaskSheet } from './features/Tasks.tsx'
 import { CheckinSheet, HealthPage, HealthCard } from './features/Health.tsx'
 import { AboutBloom, BloomPage, BloomCard } from './features/Bloom.tsx'
-import { FocusButton, FocusSheet, TimerDone } from './features/Focus.tsx'
+import { FocusButton, FocusPage, FocusSheet, TimerDone } from './features/Focus.tsx'
 import {
   AccessSheet,
   Avatar,
@@ -47,39 +46,97 @@ import { limitStats } from './lib/limits.ts'
 import { PrivateSheet } from './features/Private.tsx'
 import { BudgetSheet, SavingsSheet, TallyPage, TransactionSheet } from './features/Tally.tsx'
 import { FoodPage, FoodSheet, NutritionProfileSheet, RecipeSheet } from './features/Food.tsx'
+import { KnowledgePage } from './features/Knowledge.tsx'
+import { PlanningPage } from './features/Planning.tsx'
+import { StudyPage } from './features/Study.tsx'
+import { RecoveryPage } from './features/Recovery.tsx'
+import { SleepPage } from './features/Sleep.tsx'
+import { SkinPage } from './features/Skin.tsx'
+import { WearablesPage } from './features/Wearables.tsx'
+import { Plan2027Page } from './features/Plan2027.tsx'
+import { BloomCapture } from './features/BloomCapture.tsx'
+import { navGroups } from './lib/context.tsx'
+import {
+  BedDouble,
+  BookOpen,
+  Compass,
+  GraduationCap,
+  HeartHandshake,
+  ListChecks,
+  Sparkle,
+  Watch,
+  Timer,
+} from 'lucide-react'
 
 const navIcons: Record<Page, LucideIcon> = {
   today: House,
   screen: Smartphone,
   tasks: CircleCheckBig,
+  plan: ListChecks,
   health: HeartPulse,
+  sleep: BedDouble,
   bloom: Sparkles,
+  focus: Timer,
   tally: Wallet,
   food: Utensils,
   habits: Sprout,
+  recovery: HeartHandshake,
+  skin: Sparkle,
+  knowledge: BookOpen,
+  study: GraduationCap,
+  wearables: Watch,
   calendar: CalendarDays,
   year: Flag,
+  life: Compass,
 }
-const extra: Page[] = ['tally', 'food', 'habits', 'calendar', 'year']
+const pinned: Page[] = ['today', 'plan', 'health', 'bloom']
+const extra: Page[] = (Object.keys(navIcons) as Page[]).filter((p) => !pinned.includes(p))
 function ToolsSheet() {
-  const { navigate, page } = useApp()
+  const { navigate, page, data } = useApp()
+  const modules = data.life?.settings.modules ?? {}
   return (
     <Sheet title="All tools">
       <div className="form">
-        <div className="all-tools">
-          {(Object.keys(navIcons) as Page[]).map((p) => {
-            const Icon = navIcons[p]
-            return (
-              <button key={p} aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>
-                <Icon size={23} />
-                <strong>{pageNames[p]}</strong>
-              </button>
-            )
-          })}
-        </div>
+        {Object.entries(navGroups).map(([group, pages]) => {
+          const visible = pages.filter((p) => {
+            const key = moduleKey[p]
+            return !key || modules[key] !== false
+          })
+          if (!visible.length) return null
+          return (
+            <section key={group} className="tools-group">
+              <h3>{group}</h3>
+              <div className="all-tools">
+                {visible.map((p) => {
+                  const Icon = navIcons[p]
+                  return (
+                    <button key={p} aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>
+                      <Icon size={23} />
+                      <strong>{pageNames[p]}</strong>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )
+        })}
+        <p className="hint small">
+          Modules can be hidden in Settings → Modules. Bloom’s capture bar stays available on every page.
+        </p>
       </div>
     </Sheet>
   )
+}
+// Which optional module controls each page (pages not listed are always on).
+const moduleKey: Partial<Record<Page, string>> = {
+  knowledge: 'knowledge',
+  study: 'study',
+  sleep: 'sleep',
+  skin: 'skin',
+  recovery: 'recovery',
+  wearables: 'wearables',
+  plan: 'schedule',
+  life: 'plan',
 }
 
 function ProfileMenu() {
@@ -494,18 +551,34 @@ function Panels({ panel }: { panel: Panel }) {
   }
 }
 export default function App() {
-  const { page, panel, sample, changeSpace, open, status } = useApp()
+  const { page, panel, sample, changeSpace, open, status, data } = useApp()
+  useEffect(() => {
+    const settings = data.life?.settings
+    const root = document.documentElement
+    root.dataset.accent = settings?.accent ?? 'green'
+    root.classList.toggle('reduce-motion', settings?.reduceMotion === true)
+    root.dataset.fontScale = (settings?.fontScale ?? 1) < 1 ? 'sm' : (settings?.fontScale ?? 1) > 1 ? 'lg' : 'md'
+  }, [data.life?.settings])
   const Component = {
     today: Dashboard,
     screen: ScreenPage,
-    tasks: TasksPage,
+    tasks: PlanningPage,
+    plan: PlanningPage,
     health: HealthPage,
+    sleep: SleepPage,
     bloom: BloomPage,
+    focus: FocusPage,
     tally: TallyPage,
     food: FoodPage,
     habits: HabitsPage,
+    recovery: RecoveryPage,
+    skin: SkinPage,
+    knowledge: KnowledgePage,
+    study: StudyPage,
+    wearables: WearablesPage,
     calendar: CalendarPage,
     year: YearPage,
+    life: Plan2027Page,
   }[page]
   return (
     <>
@@ -521,6 +594,7 @@ export default function App() {
       </a>
       <Header />
       <main className="wrap" id="main" tabIndex={-1}>
+        <BloomCapture compact />
         <Component key={sample ? 'sample' : 'personal'} />
         {sample ? (
           <footer className="sample-footer">

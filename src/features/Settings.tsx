@@ -162,13 +162,18 @@ function TimeGoal({ title, value, set }: { title: string; value: number; set: (n
     </fieldset>
   )
 }
-export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'data' }) {
+export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'data' | 'look' }) {
   const { data, update, open, toast, close, changeSpace, sample, status, alerts } = useApp()
   const [tab, setTab] = useState(section || 'profile')
   const [name, setName] = useState(data.name)
   const [avatar, setAvatar] = useState(data.avatar)
   const [goals, setGoals] = useState<Goals>(data.goals)
   const [error, showError] = useState('')
+  const settings = data.life?.settings
+  function setSettings(fn: (s: NonNullable<typeof settings>) => NonNullable<typeof settings>) {
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => (d.life && d.life.settings ? { ...d, life: { ...d.life, settings: fn(d.life.settings) } } : d))
+  }
   const upload = useRef<HTMLInputElement>(null)
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -203,6 +208,7 @@ export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'da
           values={[
             ['profile', 'Profile'],
             ['goals', 'Goals'],
+            ['look', 'Look & modules'],
             ['data', 'Data & privacy'],
           ]}
           value={tab}
@@ -336,6 +342,74 @@ export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'da
                 />
               </label>
             </div>
+          </>
+        )}
+        {tab === 'look' && settings && (
+          <>
+            <h3>Accent colour</h3>
+            <div className="accent-row">
+              {(['green', 'violet', 'blue', 'amber', 'coral'] as const).map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={settings.accent === a ? 'on' : ''}
+                  aria-label={`Use ${a} accent`}
+                  aria-pressed={settings.accent === a}
+                  style={{
+                    background:
+                      a === 'green' ? '#286745' : a === 'violet' ? '#7354b5' : a === 'blue' ? '#2f6f9e' : a === 'amber' ? '#a9741f' : '#b0563f',
+                  }}
+                  onClick={() => setSettings((st) => ({ ...st, accent: a }))}
+                />
+              ))}
+            </div>
+            <div className="module-list">
+              <label>
+                Reduce motion
+                <input
+                  type="checkbox"
+                  checked={settings.reduceMotion}
+                  onChange={(e) => setSettings((st) => ({ ...st, reduceMotion: e.target.checked }))}
+                />
+              </label>
+              <label>
+                Text size
+                <select
+                  value={String(settings.fontScale)}
+                  onChange={(e) => setSettings((st) => ({ ...st, fontScale: Number(e.target.value) }))}
+                >
+                  <option value="0.9">Compact</option>
+                  <option value="1">Default</option>
+                  <option value="1.15">Large</option>
+                </select>
+              </label>
+              {(
+                [
+                  ['knowledge', 'Knowledge vault'],
+                  ['study', 'Study'],
+                  ['sleep', 'Sleep'],
+                  ['skin', 'Skin journal'],
+                  ['recovery', 'Private recovery'],
+                  ['wearables', 'Devices'],
+                  ['schedule', 'Plan views'],
+                  ['plan', 'Yearly plan'],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    type="checkbox"
+                    checked={settings.modules[key] !== false}
+                    onChange={(e) =>
+                      setSettings((st) => ({ ...st, modules: { ...st.modules, [key]: e.target.checked } }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="hint small">
+              Hidden modules disappear from All tools. Your records are never deleted by hiding a module.
+            </p>
           </>
         )}
         {tab === 'data' && (

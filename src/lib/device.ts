@@ -7,6 +7,7 @@ interface Device {
   settings(): void
   queryUsage(): void
   healthSupported(): boolean
+  healthPermissions?(): string[]
   importHealth(date: string): void
   healthSettings(): void
   icon(pkg: string): string
@@ -27,6 +28,11 @@ declare global {
 }
 export const device = window.Daybloom
 export const healthSupported = device?.healthSupported?.() === true
+// Real, platform-reported permission list. Undefined means the bridge could not
+// answer, which is different from "no permissions granted".
+export const healthConnect = device?.healthPermissions
+  ? { permissions: () => { try { return device!.healthPermissions!() || [] } catch { return [] } } }
+  : undefined
 export function access(): Access {
   if (!device) return 'web'
   try {

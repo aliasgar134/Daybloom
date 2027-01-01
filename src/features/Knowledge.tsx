@@ -1,0 +1,410 @@
+import { useMemo, useState } from 'react'
+import { BookOpen, Layers, Plus, Save, Search, Sparkles, Tag, Trash2 } from 'lucide-react'
+import { Button, IconButton } from '../components/common.tsx'
+import { useApp } from '../lib/context.tsx'
+import { newId } from '../lib/model.ts'
+import { localDate, offset, formatDate } from '../lib/dates.ts'
+import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
+
+export function noteExcerpt(note: Note, n = 90) {
+  return note.body.replace(/\s+/g, ' ').slice(0, n)
+}
+export function noteHeadings(body: string) {
+  return body
+    .split('\n')
+    .filter((l) => /^#{1,3}\s/.test(l))
+    .map((l) => l.replace(/^#+\s*/, ''))
+}
+export function noteLinks(body: string) {
+  return [...body.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1].trim())
+}
+// Gap-fill: turn "Term :: definition" lines into review cards.
+export function cardsFromBody(note: Note): Flashcard[] {
+  const lines = note.body.split('\n')
+  const today = localDate(new Date())
+  const cards: Flashcard[] = []
+  lines.forEach((line, i) => {
+    const m = line.match(/^\s*([^:]{2,80}?)\s*::\s*(.{1,200})$/)
+    if (!m) return
+    cards.push({
+      id: newId(),
+      noteId: note.id,
+      front: m[1].trim(),
+      back: m[2].trim(),
+      line: i,
+      due: today,
+      interval: 0,
+      ease: 2.5,
+      reps: 0,
+      lapses: 0,
+      source: note.title,
+    })
+  })
+  return cards
+}
+// A tiny SM-2 style scheduler: deterministic, owned by the app, stored locally.
+export function reviewCard(card: Flashcard, grade: 0 | 1 | 2 | 3, today: string): Flashcard {
+  const ease = Math.max(1.3, Math.min(2.8, card.ease + (0.05 - (3 - grade) * 0.14)))
+  let interval = card.interval
+  let reps = card.reps
+  let lapses = card.lapses
+  if (grade === 0) {
+    lapses += 1
+    interval = 0
+    reps = 0
+  } else {
+    reps += 1
+    interval = card.interval === 0 ? (grade === 3 ? 3 : 1) : Math.round(card.interval * ease)
+  }
+  const due = offset(today, Math.max(0, interval))
+  return { ...card, ease: Math.round(ease * 100) / 100, interval, reps, lapses, due }
+}
+export function dueCards(cards: Flashcard[], today: string) {
+  return cards.filter((c) => c.due <= today)
+}
+export function backlinks(notes: Note[], title: string) {
+  const needle = '[[' + title + ']]'
+  return notes.filter((n) => n.body.includes(needle))
+}
+
+type View = 'notes' | 'cards' | 'graph'
+
+export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
+  const { data, update, today, toast, sample } = useApp()
+  const [view, setView] = useState<View>('notes')
+  const [folder, setFolder] = useState<string>('All notes')
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<Note | null>(null)
+  const [reviewing, setReviewing] = useState(false)
+
+  const life = data.life
+  const notes = life?.notes ?? []
+  const cards = life?.flashcards ?? []
+  const folders = useMemo(() => {
+    const set = new Set<string>(noteFolders)
+    for (const n of notes) set.add(n.folder)
+    return [...set]
+  }, [notes])
+
+  const filtered = notes
+    .filter((n) => folder === 'All notes' || n.folder === folder)
+    .filter((n) => {
+      if (!query.trim()) return true
+      const q = query.toLowerCase()
+      return n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q))
+    })
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated))
+
+  const due = dueCards(cards, today)
+  const currentReview = due[0]
+
+  function saveNote(note: Note) {
+    if (sample) return toast('Sample space is read-only. Switch to My journal.')
+    update((d) => {
+      if (!d.life) return d
+      const exists = d.life.notes.some((n) => n.id === note.id)
+      return {
+        ...d,
+        life: {
+          ...d.life,
+          notes: exists ? d.life.notes.map((n) => (n.id === note.id ? note : n)) : [...d.life.notes, note],
+        },
+      }
+    })
+    setEditing(null)
+    toast('Note saved')
+  }
+  function removeNote(id: string) {
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => {
+      if (!d.life) return d
+      return {
+        ...d,
+        life: {
+          ...d.life,
+          notes: d.life.notes.filter((n) => n.id !== id),
+          flashcards: d.life.flashcards.filter((c) => c.noteId !== id),
+        },
+      }
+    })
+    setEditing(null)
+    toast('Note deleted')
+  }
+  function makeCards(note: Note) {
+    if (sample) return toast('Sample space is read-only.')
+    const fresh = cardsFromBody(note).filter((c) => !cards.some((x) => x.noteId === c.noteId && x.line === c.line))
+    if (!fresh.length) return toast('Add lines like “Term :: definition” to make cards.')
+    update((d) => (d.life ? { ...d, life: { ...d.life, flashcards: [...d.life.flashcards, ...fresh] } } : d))
+    setView('cards')
+    toast(`${fresh.length} card${fresh.length > 1 ? 's' : ''} added`)
+  }
+  function grade(g: 0 | 1 | 2 | 3) {
+    if (!currentReview) return
+    const next = reviewCard(currentReview, g, today)
+    update((d) => (d.life ? { ...d, life: { ...d.life, flashcards: d.life.flashcards.map((c) => (c.id === next.id ? next : c)) } } : d))
+    if (dueCards(cards.filter((c) => c.id !== next.id), today).length === 0) setReviewing(false)
+  }
+
+  const links = useMemo(() => {
+    const edges: { from: string; to: string }[] = []
+    for (const n of notes) for (const target of noteLinks(n.body)) if (notes.some((m) => m.title === target)) edges.push({ from: n.title, to: target })
+    return edges
+  }, [notes])
+
+  const blank = (): Note => ({
+    id: newId(),
+    title: '',
+    body: '',
+    folder: folder === 'All notes' ? 'Journal' : folder,
+    tags: [],
+    pinned: false,
+    cover: 0,
+    created: today,
+    updated: today,
+  })
+
+  return (
+    <div className="page knowledge-page">
+      <header className="page-head">
+        <div>
+          <h1>
+            <BookOpen size={28} /> Knowledge
+          </h1>
+          <p>Notes, backlinks and spaced-repetition cards stored on this device.</p>
+        </div>
+        <div className="actions">
+          <Button onClick={() => setEditing(blank())}>
+            <Plus size={16} /> New note
+          </Button>
+        </div>
+      </header>
+      {panels}
+      <div className="segmented" role="tablist" aria-label="Knowledge views">
+        <button role="tab" aria-selected={view === 'notes'} className={view === 'notes' ? 'on' : ''} onClick={() => setView('notes')}>
+          Notes
+        </button>
+        <button role="tab" aria-selected={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>
+          <Layers size={15} /> Cards {cards.length ? `· ${cards.length}` : ''}
+        </button>
+        <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>
+          Graph
+        </button>
+      </div>
+
+      {view === 'notes' && (
+        <div className="knowledge-layout">
+          <aside className="folder-list card">
+            {folders.map((f) => (
+              <button key={f} className={f === folder ? 'on' : ''} onClick={() => setFolder(f)}>
+                {f}
+                <small>{f === 'All notes' ? notes.length : notes.filter((n) => n.folder === f).length}</small>
+              </button>
+            ))}
+          </aside>
+          <div className="stack">
+            <label className="search-field">
+              <Search size={16} />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes, tags and text" aria-label="Search notes" />
+            </label>
+            {!filtered.length ? (
+              <section className="card empty">
+                <h3>{notes.length ? 'No note matches that.' : 'Your vault is empty.'}</h3>
+                <p>Write a note, use [[Note title]] for links, and “Term :: definition” lines to make study cards.</p>
+                <Button onClick={() => setEditing(blank())}>
+                  <Plus size={16} /> New note
+                </Button>
+              </section>
+            ) : (
+              <ul className="note-list">
+                {filtered.map((n) => (
+                  <li key={n.id} className="card" onClick={() => setEditing(n)} tabIndex={0} role="button">
+                    <div className="spread">
+                      <h3>{n.title || 'Untitled note'}</h3>
+                      {n.pinned && <Sparkles size={14} />}
+                    </div>
+                    <p>{noteExcerpt(n)}</p>
+                    <div className="note-meta">
+                      <small>{n.folder}</small>
+                      <small>Updated {formatDate(n.updated, { month: 'short', day: 'numeric' })}</small>
+                      {n.tags.map((t) => (
+                        <span key={t} className="pill tiny">
+                          <Tag size={11} /> {t}
+                        </span>
+                      ))}
+                      {backlinks(notes, n.title).length > 0 && <small>{backlinks(notes, n.title).length} backlink(s)</small>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {view === 'cards' && (
+        <div className="stack">
+          {!cards.length ? (
+            <section className="card empty">
+              <h3>No cards yet</h3>
+              <p>In a note, write a line like “Mughal Empire :: 1526–1857” and press “Make cards”.</p>
+            </section>
+          ) : reviewing && currentReview ? (
+            <section className="card review-card">
+              <small>Card · due {formatDate(currentReview.due, { month: 'short', day: 'numeric' })}</small>
+              <h2>{currentReview.front}</h2>
+              <details>
+                <summary>Show answer</summary>
+                <p>{currentReview.back}</p>
+              </details>
+              <div className="row review-grades">
+                {([
+                  [0, 'Again'],
+                  [1, 'Hard'],
+                  [2, 'Good'],
+                  [3, 'Easy'],
+                ] as const).map(([gradeValue, label]) => (
+                  <Button key={label} tone={gradeValue === 0 ? 'danger' : gradeValue === 3 ? 'pale' : undefined} onClick={() => grade(gradeValue)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ) : (
+            <section className="card">
+              <div className="spread">
+                <h3>{due.length ? `${due.length} card${due.length > 1 ? 's' : ''} due` : 'Nothing due today'}</h3>
+                <Button disabled={!due.length} onClick={() => setReviewing(true)}>
+                  Start review
+                </Button>
+              </div>
+              <p>Cards are scheduled with a simple spaced-repetition rule and kept on this device.</p>
+            </section>
+          )}
+          <ul className="card-list">
+            {cards.slice(-30).map((c) => (
+              <li key={c.id} className="card">
+                <strong>{c.front}</strong>
+                <small> · {c.back}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {view === 'graph' && (
+        <section className="card">
+          <h3>Linked notes</h3>
+          {links.length === 0 ? (
+            <p>No [[links]] yet. Mention another note’s title in brackets to connect them.</p>
+          ) : (
+            <ul className="link-list">
+              {links.map((l, i) => (
+                <li key={i}>
+                  <span>{l.from}</span>
+                  <span aria-hidden> → </span>
+                  <span>{l.to}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {editing && (
+        <NoteEditor
+          note={editing}
+          existing={notes}
+          folders={folders}
+          onChange={setEditing}
+          onSave={saveNote}
+          onDelete={removeNote}
+          onMakeCards={makeCards}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function NoteEditor({
+  note,
+  existing,
+  folders,
+  onChange,
+  onSave,
+  onDelete,
+  onMakeCards,
+  onClose,
+}: {
+  note: Note
+  existing: Note[]
+  folders: string[]
+  onChange: (n: Note) => void
+  onSave: (n: Note) => void
+  onDelete: (id: string) => void
+  onMakeCards: (n: Note) => void
+  onClose: () => void
+}) {
+  const [tagText, setTagText] = useState(note.tags.join(', '))
+  const links = noteLinks(note.body)
+  return (
+    <div className="editor-panel card" role="dialog" aria-label="Note editor">
+      <div className="spread">
+        <input
+          className="title-input"
+          value={note.title}
+          placeholder="Note title"
+          aria-label="Note title"
+          maxLength={120}
+          onChange={(e) => onChange({ ...note, title: e.target.value })}
+        />
+        <IconButton label="Close editor" onClick={onClose}>
+          ✕
+        </IconButton>
+      </div>
+      <div className="editor-meta">
+        <select value={note.folder} onChange={(e) => onChange({ ...note, folder: e.target.value })} aria-label="Folder">
+          {folders.filter((f) => f !== 'All notes').map((f) => (
+            <option key={f}>{f}</option>
+          ))}
+        </select>
+        <label>
+          <input type="checkbox" checked={note.pinned} onChange={(e) => onChange({ ...note, pinned: e.target.checked })} /> Pin
+        </label>
+        <input
+          className="tag-input"
+          value={tagText}
+          placeholder="tags, comma separated"
+          aria-label="Tags"
+          onChange={(e) => {
+            setTagText(e.target.value)
+            onChange({ ...note, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 20) })
+          }}
+        />
+      </div>
+      <textarea
+        value={note.body}
+        rows={12}
+        placeholder={'Write freely. Use [[Note title]] to link, # heading for sections, and "Term :: definition" for cards.'}
+        aria-label="Note body"
+        onChange={(e) => onChange({ ...note, body: e.target.value })}
+      />
+      {links.length > 0 && (
+        <p className="hint small">
+          Links: {links.map((l) => (existing.some((n) => n.title === l) ? `✓ ${l}` : `◦ ${l}`)).join(', ')}
+        </p>
+      )}
+      <div className="editor-actions">
+        <Button onClick={() => onSave({ ...note, title: note.title.trim() || 'Untitled note', updated: localDate(new Date()) })}>
+          <Save size={16} /> Save
+        </Button>
+        <Button tone="pale" onClick={() => onMakeCards(note)}>
+          <Layers size={16} /> Make cards
+        </Button>
+        <Button tone="text" onClick={() => onDelete(note.id)}>
+          <Trash2 size={16} /> Delete
+        </Button>
+      </div>
+    </div>
+  )
+}

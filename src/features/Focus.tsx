@@ -229,3 +229,147 @@ export function TimerDone() {
     </Sheet>
   )
 }
+
+// A full focus workspace: linked tasks, history, a daily goal and Pomodoro
+// rounds, built on the same timer the sheet uses so nothing is duplicated.
+export function FocusPage({ panels }: { panels?: React.ReactNode }) {
+  const { data, update, today, open, toast, sample } = useApp()
+  const left = useRemaining(data.timer)
+  const [goal, setGoal] = useState(60)
+  const sessionsToday = data.sessions.filter((s) => s.day === today)
+  const minutesToday = sessionsToday.reduce((a, s) => a + s.minutes, 0)
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(today + 'T00:00:00')
+    d.setDate(d.getDate() - 6 + i)
+    return d.toISOString().slice(0, 10)
+  })
+  const perDay = weekDays.map((d) => data.sessions.filter((s) => s.day === d).reduce((a, s) => a + s.minutes, 0))
+  const maxDay = Math.max(...perDay, goal, 1)
+  const openTasks = data.tasks.filter((t) => !t.done).slice(0, 12)
+  const pomodoro = 25
+  return (
+    <div className="page focus-page">
+      <header className="page-head">
+        <div>
+          <h1>
+            <TimerIcon size={28} /> Focus
+          </h1>
+          <p>Habit and task linked timers, Pomodoro rounds and your history.</p>
+        </div>
+      </header>
+      {panels}
+      <div className="focus-grid">
+        <section className="card focus-now">
+          <h2>{data.timer ? (data.timer.endsAt ? 'Focusing now' : 'Paused') : 'Ready to focus'}</h2>
+          <p className="big-time" role="timer">
+            {data.timer ? countdown(left) : '—'}
+          </p>
+          <div className="row">
+            {!data.timer ? (
+              <>
+                {[10, 25, 45].map((m) => (
+                  <Button key={m} tone="pale" onClick={() => open({ kind: 'focus', minutes: m })}>
+                    {m} min
+                  </Button>
+                ))}
+                <Button onClick={() => open({ kind: 'focus', minutes: pomodoro })}>Pomodoro</Button>
+              </>
+            ) : (
+              <Button onClick={() => open({ kind: 'focus' })}>Open timer controls</Button>
+            )}
+          </div>
+          <label>
+            Focus on
+            <select
+              value=""
+              onChange={(e) => {
+                if (!e.target.value) return
+                open({ kind: 'focus', taskId: e.target.value, minutes: 25 })
+              }}
+            >
+              <option value="">Choose a task…</option>
+              {openTasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </section>
+
+        <section className="card focus-goal">
+          <h2>Today</h2>
+          <div className="metric-row">
+            <div>
+              <strong>{minutesToday}</strong>
+              <small>minutes focused</small>
+            </div>
+            <div>
+              <strong>{sessionsToday.length}</strong>
+              <small>sessions</small>
+            </div>
+            <div>
+              <strong>{goal}</strong>
+              <small>daily goal</small>
+            </div>
+          </div>
+          <div className="progress-bar">
+            <i style={{ width: `${Math.min(100, (minutesToday / goal) * 100)}%` }} />
+          </div>
+          <label>
+            Daily goal (minutes)
+            <input type="number" min={10} max={600} value={goal} onChange={(e) => setGoal(Math.max(1, Number(e.target.value) || 0))} />
+          </label>
+          <p className="hint small">This goal is a preference in this session and is not written into your journal.</p>
+        </section>
+
+        <section className="card focus-history">
+          <h2>Last 7 days</h2>
+          <div className="bars" role="img" aria-label="Focus minutes over the last seven days">
+            {weekDays.map((d, i) => (
+              <div key={d} className="bar-col" title={`${d}: ${perDay[i]} min`}>
+                <div className="bar-track">
+                  <i style={{ height: `${(perDay[i] / maxDay) * 100}%` }} />
+                </div>
+                <small>{d.slice(8)}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="card focus-recent">
+          <h2>Recent sessions</h2>
+          {!data.sessions.length ? (
+            <p className="hint">No sessions yet. Start a short one — 10 minutes counts.</p>
+          ) : (
+            <ul className="session-list">
+              {data.sessions
+                .slice(-10)
+                .reverse()
+                .map((s, i) => (
+                  <li key={i}>
+                    <strong>{s.minutes} min</strong>
+                    <small>
+                      {s.day} {s.task ? '· ' + s.task : ''}
+                    </small>
+                  </li>
+                ))}
+            </ul>
+          )}
+          {device && !sample && (
+            <Button
+              tone="text"
+              className="small"
+              onClick={() => {
+                update((d) => ({ ...d, reminders: !d.reminders }))
+                toast(data.reminders ? 'Timer reminders off' : 'Timer reminders on')
+              }}
+            >
+              {data.reminders ? 'Timer reminders on' : 'Turn on timer reminders'}
+            </Button>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

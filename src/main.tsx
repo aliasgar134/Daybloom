@@ -9,6 +9,7 @@ import './details.css'
 import './mobile.css'
 import './life.css'
 import './legacy.css'
+import './os.css'
 
 const flexProbe = document.createElement('div')
 flexProbe.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden'
