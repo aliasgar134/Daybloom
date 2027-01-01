@@ -61,6 +61,8 @@ public final class AppLimitJob extends JobService {
             if(windows!=null&&windows.length()>0) kept.put("windows",windows);
             int opens=item.optInt("opens",0);
             if(opens>0&&opens<=500) kept.put("opens",opens);
+            int hourMinutes=item.optInt("hourMinutes",0);
+            if(hourMinutes>=1&&hourMinutes<=60) kept.put("hourMinutes",hourMinutes);
             int cooldown=item.optInt("cooldownMinutes",0);
             if(cooldown>0&&cooldown<=240) kept.put("cooldownMinutes",cooldown);
             long releasedUntil=item.optLong("releasedUntil",0);
@@ -98,6 +100,20 @@ public final class AppLimitJob extends JobService {
             if(from>=0&&to>from&&minute>=from&&minute<to) return true;
         }
         return false;
+    }
+
+    /** Most minutes any one local hour had for this app, or -1 when hours are unknown. */
+    static int hourPeakOf(JSONArray apps,String pkg){
+        JSONObject row=null;
+        for(int j=0;j<apps.length();j++){
+            JSONObject a=apps.optJSONObject(j);
+            if(a!=null&&pkg.equals(a.optString("pkg"))){row=a;break;}
+        }
+        JSONArray hourly=row==null?null:row.optJSONArray("hourly");
+        if(hourly==null||hourly.length()!=24)return -1;
+        int peak=0;
+        for(int h=0;h<24;h++)peak=Math.max(peak,hourly.optInt(h,0));
+        return peak;
     }
 
     /** A release the owner granted is honoured until its own timer ends. */
@@ -159,7 +175,10 @@ public final class AppLimitJob extends JobService {
                     boolean timeLimit=minuteLimit>0||opensLimit<=0;
                     boolean hitMinutes=timeLimit&&minutes>0&&minutes>=minuteLimit;
                     boolean hitOpens=opensLimit>0&&opens>=opensLimit;
-                    if(name.equals(a.optString("pkg"))&&(hitMinutes||hitOpens)){
+                    // Hour peak needs per-app hours; unknown never fires.
+                    int hourLimit=l.optInt("hourMinutes",0);
+                    boolean hitHour=hourLimit>0&&hourPeakOf(apps,name)>=hourLimit;
+                    if(name.equals(a.optString("pkg"))&&(hitMinutes||hitOpens||hitHour)){
                         sent.add(name);
                         String rule=l.optString("rule","remind");
                         if("block".equals(rule))strongest="block";

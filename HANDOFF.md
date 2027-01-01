@@ -368,3 +368,16 @@ Done, with tests:
 Tests: `tests/usageLedger.test.ts` (16), `tests/usageLimits.test.ts` (8). `android/test/app/daybloom/LedgerTest.java` was rewritten (10 scenarios) and is NOT executed: no JDK compiler exists in this sandbox.
 
 Not done in this round: time-of-day study allowlists (beyond existing limit windows), progressive pause and challenge, replacement task, streak grace, emergency access and owner override, focus score, cross-domain insights, and true chart redesign (text summaries only).
+
+## Round 11: focus guard, hourly per-app data, focus score
+
+Implemented with tests:
+* `src/lib/focusRules.ts`: guarded by default. A break is asked for, waits 20 seconds, then needs a correct quiz answer. Breaks are 5 to 60 minutes, with at most 4 per local day. Each break takes at most 2 extensions of 5 or 10 minutes. Expiry, reload, a clock moved backwards, and stale asks all return to guarded. An emergency or essential override lasts 10 minutes, is logged by time only, and does not count as a break. Loosening a limit, or removing one, waits 10 minutes to 12 hours and can be undone. Tightening applies at once. Tests: `tests/focusRules.test.ts` (17) and the end-to-end flows in `tests/focusFlows.test.ts` (9).
+* Hourly per-app data: `usageLedger.ts` now produces `appHourlyMs`, and `ForegroundLedger.java` has an `appHours` port. ActivityReader emits an hourly array for the 40 largest apps per day. `limits.ts` has `hourMinutes`. The hour check fires only when every matched app reports hours. Otherwise it stays unknown. Java host test NOT executed.
+* `src/lib/focusScore.ts`: score = 100 × focused ÷ (focused + distracted), from logged sessions and user-labelled apps. Unknown when anything is missing. Correlation is Pearson r, needs 7 or more paired days, and reports association only. Tests: `tests/focusScore.test.ts` (6).
+* UI: `src/features/FocusGuard.tsx` (guard card, hour strip, score card). The limit sheet has an hour field, a delay choice for loosening, and a queued removal. Screen shows the score card and hour strips. Every external-limit surface says the limits are reminders that cannot block other apps.
+* Records: `focus` state validated (`validFocus`), `hourly` validated, `hourMinutes` validated.
+
+Checks: `npm test` 275/275, tsc clean, build, notices, flow 6/6.
+
+Not done: study-time allowlist enforcement, progressive pause reflections, wind-down and water shortcut, earned breaks, minimalist mode, study proof, streak grace changes, and cross-domain insights beyond sleep. The FocusGuard React controls are compiled but not exercised in a browser or jsdom test.

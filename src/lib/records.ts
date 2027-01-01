@@ -63,6 +63,33 @@ const plain = (a: unknown) => typeof a === 'object' && a !== null && !Array.isAr
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Choose a valid Daybloom backup.')
 }
+const focusModes = ['guarded', 'asking', 'break', 'override']
+const optInt = (n: unknown) => n === undefined || int(n, 0, Number.MAX_SAFE_INTEGER)
+export function validFocus(f: unknown) {
+  if (!plain(f)) return false
+  const v = f as Record<string, unknown>
+  return (
+    focusModes.includes(v.mode as string) &&
+    int(v.breaksToday, 0, 100000) &&
+    optInt(v.askedAt) && optInt(v.confirmAt) && optInt(v.askMinutes) &&
+    optInt(v.startedAt) && optInt(v.endsAt) && optInt(v.extensions) && optInt(v.breakMinutes) &&
+    (v.day === undefined || str(v.day, 10)) &&
+    (v.quiz === undefined ||
+      (plain(v.quiz) && str((v.quiz as Record<string, unknown>).question, 80) && int((v.quiz as Record<string, unknown>).answer, 0, 100000))) &&
+    Array.isArray(v.pending) && v.pending.length <= 50 &&
+    v.pending.every(
+      (p) =>
+        plain(p) &&
+        str((p as Record<string, unknown>).id, 120) &&
+        str((p as Record<string, unknown>).limitId, 120) &&
+        int((p as Record<string, unknown>).createdAt) &&
+        int((p as Record<string, unknown>).effectiveAt) &&
+        ((p as Record<string, unknown>).next === null || plain((p as Record<string, unknown>).next)),
+    ) &&
+    Array.isArray(v.overrides) && v.overrides.length <= 50 && v.overrides.every((n) => int(n))
+  )
+}
+
 const appLabelValues = ['productive', 'distracted', 'neutral']
 export function validAppLabels(value: unknown) {
   if (!plain(value)) return false
@@ -87,7 +114,9 @@ export function validUsage(u: Usage) {
         str(a.name, 250) &&
         int(a.minutes, 0, 1500) &&
         (!a.pkg || str(a.pkg, 450)) &&
-        (a.opens === undefined || int(a.opens, 0, 100000)),
+        (a.opens === undefined || int(a.opens, 0, 100000)) &&
+        (a.hourly === undefined ||
+          (Array.isArray(a.hourly) && a.hourly.length === 24 && a.hourly.every((n) => int(n, 0, 60)))),
     )
   )
 }
@@ -206,6 +235,7 @@ export function parseRecords(text: string, local = false): Data {
   check(!value.timer || validTimer(value.timer))
   check(value.ledger === undefined || validMoney(value.ledger, validDate))
   check(value.appLabels === undefined || validAppLabels(value.appLabels))
+  check(value.focus === undefined || validFocus(value.focus))
   check(value.diet === undefined || validDiet(value.diet, validDate))
   check(value.growth === undefined || validGrowth(value.growth, validDate))
   check(value.limits === undefined || validLimits(value.limits))

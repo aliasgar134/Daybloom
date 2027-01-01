@@ -11,6 +11,8 @@ export type AppLimit = {
   name: string
   pkg?: string
   minutes: number
+  // Most minutes allowed in any one local hour. Needs per-app hourly data on the phone.
+  hourMinutes?: number
   // Estimated app opens allowed per day. Zero or missing means no opens check.
   // With minutes 0 and opens above 0 the limit is opens-only.
   opens?: number
@@ -58,14 +60,23 @@ export function limitStats(limit: AppLimit, usage?: Usage) {
   // Opens are summed across matched rows. Missing opens count as unknown, not zero.
   const opensKnown = matched.some((a) => typeof a.opens === 'number')
   const opens = matched.reduce((n, a) => n + (a.opens ?? 0), 0)
+  // Hour peak is the most minutes any single hour had, summed over matched apps.
+  // Unknown unless every matched app reports hours, so a partial picture never fires.
+  const hourly = matched.length && matched.every((a) => Array.isArray(a.hourly)) ? matched : undefined
+  const hourPeak = hourly
+    ? Math.max(...Array.from({ length: 24 }, (_, h) => hourly.reduce((n, a) => n + (a.hourly?.[h] ?? 0), 0)))
+    : undefined
   const timeReached = hasTimeLimit(limit) && minutes > 0 && minutes >= limit.minutes
   const opensReached = !!limit.opens && limit.opens > 0 && opensKnown && opens >= limit.opens
+  const hourReached = !!limit.hourMinutes && limit.hourMinutes > 0 && hourPeak !== undefined && hourPeak >= limit.hourMinutes
   return {
     minutes,
     opens,
     opensKnown,
+    hourPeak,
+    hourKnown: hourPeak !== undefined,
     known,
-    reached: known && (timeReached || opensReached),
+    reached: known && (timeReached || opensReached || hourReached),
     left: limit.minutes - minutes,
   }
 }
@@ -196,6 +207,7 @@ export function validLimits(limits: AppLimit[]) {
         l.minutes <= 1440 &&
         (!l.pkg || (typeof l.pkg === 'string' && l.pkg.length <= 450)) &&
         (l.opens === undefined || (Number.isInteger(l.opens) && l.opens >= 0 && l.opens <= 500)) &&
+        (l.hourMinutes === undefined || (Number.isInteger(l.hourMinutes) && l.hourMinutes >= 1 && l.hourMinutes <= 60)) &&
         (l.days === undefined ||
           (Array.isArray(l.days) && l.days.length <= 7 && l.days.every((d) => weekdays.includes(d)))) &&
         (l.windows === undefined ||

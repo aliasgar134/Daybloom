@@ -94,13 +94,19 @@ final class ActivityReader {
                 return x!=y ? Long.compare(x,y) : a.compareTo(b);
             });
             JSONArray apps=new JSONArray();
+            int kept=0;
             for(String pkg:list){
+                if(kept>=40)break; // bounded: the 40 largest apps per day carry hourly data
                 long ms=day.apps.getOrDefault(pkg,0L);
                 int opens=day.opens.getOrDefault(pkg,0);
                 int minutes=ForegroundLedger.Day.appMinutes(ms);
                 if(minutes==0&&opens==0)continue;
+                kept++;
                 names.add(pkg);
-                apps.put(new JSONObject().put("pkg",pkg).put("name",label(pkg)).put("minutes",minutes).put("opens",opens));
+                JSONArray hourly=new JSONArray();
+                long[] perHour=day.appHours.getOrDefault(pkg,new long[24]);
+                for(int h=0;h<24;h++) hourly.put(ForegroundLedger.Day.appMinutes(perHour[h]));
+                apps.put(new JSONObject().put("pkg",pkg).put("name",label(pkg)).put("minutes",minutes).put("opens",opens).put("hourly",hourly));
             }
             JSONObject daily=new JSONObject()
                     .put("source","device").put("apps",apps).put("minutes",day.minutes())

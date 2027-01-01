@@ -1243,3 +1243,48 @@
 .app-meta select {
   min-height: 36px;
 }
+
+.focus-guard,
+.focus-score {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+}
+.focus-guard .form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+.pending-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.hour-strip {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 26px;
+  margin: 4px 0;
+  flex-wrap: wrap;
+}
+.hour-cell {
+  width: 6px;
+  background: currentColor;
+  opacity: 0.55;
+  border-radius: 2px 2px 0 0;
+  display: inline-block;
+}
+.hour-strip small {
+  flex-basis: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus-guard *,
+  .focus-score * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

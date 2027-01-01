@@ -21,6 +21,7 @@ import { duration, formatDate, labelDay, offset } from '../lib/dates.ts'
 import { addUsage, type AppLabel, type UsageApp } from '../lib/model.ts'
 import { busiest, phoneStats } from '../lib/stats.ts'
 import { appLabelOptions, labelKey, labelOf, labelTotals } from '../lib/appLabels.ts'
+import { FocusScoreCard, HourStrip } from './FocusGuard.tsx'
 import { device } from '../lib/device.ts'
 import { AppIcon } from '../components/AppIcon.tsx'
 import { LimitsCard } from './Limits.tsx'
@@ -329,6 +330,7 @@ export function ScreenPage() {
                         <span>{duration(a.minutes)}</span>
                       </div>
                       <Progress value={a.minutes} total={total} />
+                      {i < apps.length && <HourStrip hourly={a.hourly} name={a.name} />}
                       {i < apps.length && (
                         <div className="app-meta">
                           <span>
@@ -382,6 +384,7 @@ export function ScreenPage() {
               />
             )}
           </section>
+          <FocusScoreCard />
           <LimitsCard />
           <button className="card note-card" onClick={() => open({ kind: 'access' })}>
             <SymbolTile icon={ShieldCheck} tone="green" />

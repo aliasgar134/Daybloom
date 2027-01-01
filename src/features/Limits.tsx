@@ -29,6 +29,8 @@ import {
   type LimitSupport,
 } from '../lib/limits.ts'
 import { device, limitSupport } from '../lib/device.ts'
+import { FocusGuard } from './FocusGuard.tsx'
+import { classifyChange, queueWeaken, resolveFocus, initialFocus } from '../lib/focusRules.ts'
 export function LimitsCard() {
   const { open, data, update, today, status, sample, alerts } = useApp()
   const { limits } = data
@@ -47,6 +49,10 @@ export function LimitsCard() {
           </IconButton>
         }
       />
+      <FocusGuard />
+      <p className="hint">
+        Android app limits here are reminders inside Daybloom. They cannot block other apps on this phone.
+      </p>
       {limits.length ? (
         <div className="budget-grid">
           {limits.map((l) => {
@@ -64,6 +70,7 @@ export function LimitsCard() {
                     <span>
                       {known ? duration(minutes) : '—'}
                       {l.minutes > 0 || !l.opens ? ` / ${duration(l.minutes)}` : ''}
+                      {l.hourMinutes ? ` · hour ${limitStats(l, data.usage[today]).hourKnown ? 'peak ' + limitStats(l, data.usage[today]).hourPeak : '?'} / ${l.hourMinutes} min` : ''}
                       {l.opens ? ` · ${opensKnown ? opens : '?'} / ${l.opens} opens` : ''}
                     </span>
                   </span>
@@ -173,6 +180,8 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
   const [custom, write] = useState(initial?.name || '')
   const [value, set] = useState(String(limit?.minutes ?? 30))
   const [opens, setOpens] = useState(limit?.opens ? String(limit.opens) : '')
+  const [hourMinutes, setHourMinutes] = useState(limit?.hourMinutes ? String(limit.hourMinutes) : '')
+  const [delay, setDelay] = useState(60)
   const [error, err] = useState('')
   const [rule, pickRule] = useState<LimitRule>(limit ? ruleFor(limit) : 'remind')
   const [days, pickDays] = useState<number[]>(limit ? limitDays(limit) : [0, 1, 2, 3, 4, 5, 6])
@@ -192,6 +201,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     name: chosen.name,
     minutes: Number(value),
     opens: Number(opens) || undefined,
+    hourMinutes: Number(hourMinutes) || undefined,
     pkg: chosen.pkg,
     rule,
     days,
@@ -214,14 +224,33 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
       id: id || newId(),
       ...(existing?.releasedUntil ? { releasedUntil: existing.releasedUntil } : {}),
     }
+    const change = existing && id ? classifyChange(existing, next) : 'stronger'
+    if (existing && change === 'weaker') {
+      const at = Date.now()
+      const queued = queueWeaken(resolveFocus(data.focus ?? initialFocus(), at), at, { limitId: existing.id, next }, delay, newId())
+      if (!queued.ok) return err(queued.reason)
+      update((d) => {
+        const r = queueWeaken(resolveFocus(d.focus ?? initialFocus(), Date.now()), Date.now(), { limitId: existing.id, next }, delay, newId())
+        return r.ok ? { ...d, focus: r.state } : d
+      })
+      close()
+      toast(`Loosening saved. It takes effect in ${delay >= 60 ? delay / 60 + ' hour' + (delay === 60 ? '' : 's') : delay + ' minutes'} unless you undo it.`)
+      return
+    }
     update((d) => ({ ...d, limits: [...d.limits.filter((l) => l.id !== id), next] }))
     close()
     toast('Daily limit saved')
   }
   function remove(l: AppLimit) {
-    update((d) => ({ ...d, limits: d.limits.filter((x) => x.id !== l.id) }))
+    const at = Date.now()
+    const queued = queueWeaken(resolveFocus(data.focus ?? initialFocus(), at), at, { limitId: l.id, next: null }, 60, newId())
+    if (!queued.ok) return toast(queued.reason)
+    update((d) => {
+      const r = queueWeaken(resolveFocus(d.focus ?? initialFocus(), Date.now()), Date.now(), { limitId: l.id, next: null }, 60, newId())
+      return r.ok ? { ...d, focus: r.state } : d
+    })
     close()
-    toast('Limit removed', () => update((d) => ({ ...d, limits: [...d.limits, l] })))
+    toast('Removal takes effect in 1 hour. Undo it in Daily app limits.')
   }
   return (
     <Sheet title={limit ? 'Edit app limit' : 'Daily app limit'}>
@@ -308,6 +337,34 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
           Opens are estimated from real app changes on Android, not counted per screen. If Usage Access is off or the
           phone does not report them, the opens limit stays unknown and never fires.
         </p>
+        <label>
+          Most minutes in any one hour (optional)
+          <input
+            type="number"
+            min={1}
+            max={60}
+            step={1}
+            inputMode="numeric"
+            value={hourMinutes}
+            placeholder="No hourly limit"
+            onChange={(e) => setHourMinutes(e.target.value)}
+          />
+        </label>
+        <p className="fine-note">
+          Hourly limits need per-app hour data from Android. Without it, this shows unknown and never fires.
+        </p>
+        {existing && (
+          <label>
+            If you loosen this limit, the change waits
+            <select value={delay} onChange={(e) => setDelay(Number(e.target.value))}>
+              {[10, 60, 180, 720].map((m) => (
+                <option key={m} value={m}>
+                  {m < 60 ? `${m} minutes` : `${m / 60} hour${m === 60 ? '' : 's'}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="chips">
           {[0, 15, 30, 45, 60, 90].map((n) => (
             <button type="button" key={n} aria-pressed={value === String(n)} onClick={() => set(String(n))}>

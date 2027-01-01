@@ -25,6 +25,8 @@ final class ForegroundLedger {
     static final class Day {
         final Map<String,Long> apps = new LinkedHashMap<>();
         final Map<String,Integer> opens = new HashMap<>();
+        // Per app, visible milliseconds in each local hour. Mirrors usageLedger.ts.
+        final Map<String,long[]> appHours = new HashMap<>();
         final long[] hours = new long[24];
         int unlocks;
         long total;
@@ -33,6 +35,9 @@ final class ForegroundLedger {
         void device(int hour, long span) { hours[hour] += span; total += span; }
         void app(String pkg, long span) { apps.merge(pkg, span, Long::sum); }
         void open(String pkg) { opens.merge(pkg, 1, Integer::sum); }
+        void appHour(String pkg, int hour, long span) {
+            appHours.computeIfAbsent(pkg, k -> new long[24])[hour] += span;
+        }
         int minutes() { return (int)Math.round(total / 60_000.0); }
 
         // Hourly bars sum to the device total, so largest remainder is right here.
@@ -88,7 +93,10 @@ final class ForegroundLedger {
             long stop = Math.min(boundary > at ? boundary : at + 3_600_000L, until);
             Day day = days.computeIfAbsent(local.toLocalDate(), k -> new Day());
             day.device(local.getHour(), stop - at);
-            for (String pkg : counts.keySet()) day.app(pkg, stop - at);
+            for (String pkg : counts.keySet()) {
+                day.app(pkg, stop - at);
+                day.appHour(pkg, local.getHour(), stop - at);
+            }
             at = stop;
         }
     }

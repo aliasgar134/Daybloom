@@ -1,3 +1,4 @@
+import type { FocusState } from './focusRules.ts'
 import { freshLedger, type Ledger } from './money.ts'
 import { freshDiet, type Diet } from './food.ts'
 import { freshGrowth, type Growth } from './growth.ts'
@@ -51,6 +52,9 @@ export interface UsageApp {
   pkg?: string
   // Estimated opens from real foreground transitions. Missing on older records.
   opens?: number
+  // Minutes this app was visible in each local hour (24 values). Missing when the phone
+  // did not report per-app hours. Never derived from the device total.
+  hourly?: number[]
 }
 export type Usage = {
   minutes: number
@@ -86,6 +90,8 @@ export interface Data {
   tasks: Task[]
   usage: Record<string, Usage>
   appLabels?: Record<string, AppLabel>
+  // Focus guard state. Missing means guarded with nothing pending.
+  focus?: FocusState
   health: Record<string, Health>
   timer?: Timer
   sessions: Session[]

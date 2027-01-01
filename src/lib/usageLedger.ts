@@ -32,6 +32,8 @@ export type LedgerDay = {
   date: string
   deviceMs: number
   apps: Record<string, { ms: number; opens: number }>
+  // Per app, visible milliseconds in each local hour. Sums to the app's ms.
+  appHourlyMs: Record<string, number[]>
   hourlyMs: number[]
   pickups: number
   partial: boolean
@@ -68,8 +70,17 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
   const { from, to } = opts
   const days: Record<string, LedgerDay> = {}
   const dayAt = (date: string) =>
-    (days[date] ??= { date, deviceMs: 0, apps: {}, hourlyMs: new Array(24).fill(0), pickups: 0, partial: false })
+    (days[date] ??= {
+      date,
+      deviceMs: 0,
+      apps: {},
+      appHourlyMs: {},
+      hourlyMs: new Array(24).fill(0),
+      pickups: 0,
+      partial: false,
+    })
   const appAt = (day: LedgerDay, pkg: string) => (day.apps[pkg] ??= { ms: 0, opens: 0 })
+  const hourlyAt = (day: LedgerDay, pkg: string) => (day.appHourlyMs[pkg] ??= new Array(24).fill(0))
 
   const activities = new Set<string>() // pkg + NUL + class
   const counts = new Map<string, number>() // resumed activities per package
@@ -116,7 +127,10 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
       const day = dayAt(c.date)
       day.deviceMs += span
       day.hourlyMs[c.hour] += span
-      for (const pkg of counts.keys()) appAt(day, pkg).ms += span
+      for (const pkg of counts.keys()) {
+        appAt(day, pkg).ms += span
+        hourlyAt(day, pkg)[c.hour] += span
+      }
       at = stop
     }
   }

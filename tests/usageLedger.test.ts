@@ -140,6 +140,26 @@ test('hourly buckets split at the local hour, including the half-hour offset', (
   assert.equal(minutesOf(days[DAY].hourlyMs[10]), 30)
 })
 
+test('per-app hourly buckets sum to each app total and split at the hour, per app', () => {
+  const days = replayUsage(
+    [
+      { t: at(9, 30), kind: 'resume', pkg: 'com.a', cls: 'A' },
+      { t: at(9, 40), kind: 'resume', pkg: 'com.b', cls: 'B' },
+      { t: at(10, 10), kind: 'pause', pkg: 'com.a', cls: 'A' },
+      { t: at(10, 20), kind: 'stop', pkg: 'com.b', cls: 'B' },
+    ],
+    window(),
+  )
+  const a = days[DAY].appHourlyMs['com.a']
+  const b = days[DAY].appHourlyMs['com.b']
+  assert.equal(minutesOf(a[9]), 30)
+  assert.equal(minutesOf(a[10]), 10)
+  assert.equal(minutesOf(b[9]), 20)
+  assert.equal(minutesOf(b[10]), 20)
+  assert.equal(a.reduce((n, v) => n + v, 0), days[DAY].apps['com.a'].ms)
+  assert.equal(b.reduce((n, v) => n + v, 0), days[DAY].apps['com.b'].ms)
+})
+
 test('time outside the requested window is never counted', () => {
   const days = replayUsage(
     [
