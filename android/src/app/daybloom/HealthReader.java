@@ -154,7 +154,7 @@ final class HealthReader {
             }
             if(allowed(context,Metric.OXYGEN.permission)){
                 h.averageSample(context,range,"oxygen",OxygenSaturationRecord.class,
-                    record->(int)Math.round(record.getPercentage().getValue()*100));
+                    record->(int)Math.round(record.getPercentage().getValue()));
             }
             h.finish();
         }catch(RuntimeException|LinkageError error){deliver.accept("{\"error\":\"unavailable\"}");}
@@ -330,6 +330,21 @@ final class HealthReader {
                 @Override public void onError(HealthConnectException error){failed=true;finish();}
             });
         }catch(RuntimeException e){failed=true;finish();}
+    }
+
+
+    /**
+     * Whether the platform Health Connect service is present on this device.
+     * Only two documented APIs are used: the service lookup and
+     * HealthConnectManager.isHealthDataAvailable().
+     */
+    static String capability(Context context){
+        try{
+            HealthConnectManager manager=context.getSystemService(HealthConnectManager.class);
+            if(manager==null)return "unavailable";
+            if(!manager.isHealthDataAvailable())return "unavailable";
+            return "available";
+        }catch(RuntimeException|LinkageError unavailable){return "unavailable";}
     }
 
     private void finish(){

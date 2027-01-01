@@ -1,6 +1,7 @@
 import { validUsage } from './records.ts'
 import type { Data, Usage } from './model.ts'
-import { localDate, dateOf } from './dates.ts'
+import { localDate, dateOf, offset } from './dates.ts'
+import { isScheduled } from './growth.ts'
 export type Access = 'web' | 'off' | 'denied' | 'connected' | 'error'
 interface Device {
   access(): boolean
@@ -27,7 +28,7 @@ declare global {
     bloomBack?: () => boolean
   }
 }
-export const device = window.Daybloom
+export const device = typeof window === 'undefined' ? undefined : window.Daybloom
 export const healthSupported = device?.healthSupported?.() === true
 // Real, platform-reported permission list. Undefined means the bridge could not
 // answer, which is different from "no permissions granted".
@@ -59,6 +60,23 @@ export function mergeUsage(d: Data, updates: Record<string, Usage>) {
   }
   return { ...d, usage }
 }
+// Habit reminders are expanded for the next seven scheduled days so the
+// Android alarm list only needs one-shot alarms. The reminder text stays in
+// the alarm intent, never in SharedPreferences.
+export function habitReminderOccurrences(data: Data, from: string, days = 7) {
+  const out: { at: number; title: string; kind: 1; snooze: number }[] = []
+  for (const habit of data.growth.habits) {
+    if (!habit.reminder || habit.archived) continue
+    for (let i = 0; i < days; i++) {
+      const day = offset(from, i)
+      if (!isScheduled(habit, day)) continue
+      const at = new Date(day + 'T' + habit.reminder.time + ':00').valueOf()
+      if (at <= Date.now()) continue
+      out.push({ at, title: habit.name, kind: 1, snooze: habit.reminder.snooze ?? 10 })
+    }
+  }
+  return out
+}
 export function schedule(data: Data) {
   if (!device) return
   const tasks = data.reminders
@@ -67,13 +85,17 @@ export function schedule(data: Data) {
         .map((t) => ({
           at: new Date(t.day + 'T' + t.time + ':00').valueOf(),
           title: t.title,
+          kind: 0 as const,
+          snooze: 10,
         }))
         .filter((t) => t.at > Date.now())
         .sort((a, b) => a.at - b.at)
-        .slice(0, 40)
+        .slice(0, 24)
     : []
+  const habits = data.reminders ? habitReminderOccurrences(data, localDate(), 7).slice(0, 16) : []
+  const upcoming = [...tasks, ...habits].sort((a, b) => a.at - b.at).slice(0, 40)
   const timer = data.timer?.endsAt && data.reminders ? data.timer.endsAt : null
-  device.schedule(JSON.stringify({ tasks, timer }))
+  device.schedule(JSON.stringify({ tasks: upcoming, timer }))
 }
 export function exportBackup(data: Data) {
   const json = JSON.stringify({ ...data, timer: undefined, reminders: false, limitReminders: false }, null, 2)

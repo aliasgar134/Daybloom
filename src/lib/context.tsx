@@ -74,7 +74,7 @@ export type Panel =
   | { kind: 'checkin'; date?: string; field?: string }
   | { kind: 'focus'; minutes?: number; taskId?: string }
   | { kind: 'settings'; section?: 'goals' | 'data' | 'profile' }
-  | { kind: 'inbox' | 'access' | 'welcome' | 'start' | 'timerDone' | 'reset' | 'about' }
+  | { kind: 'inbox' | 'access' | 'welcome' | 'start' | 'timerDone' | 'reset' | 'about' | 'legal' }
   | { kind: 'import'; records: Data }
 type Toast = { text: string; undo?: () => void }
 type Change = (fn: (d: Data) => Data) => void

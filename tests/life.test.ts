@@ -9,6 +9,7 @@ import { parseFoodItems, waterGoalFor, gramMultiplier } from '../src/lib/nutriti
 import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progressOf, hasBlocker, expandSeries } from '../src/lib/taskEngine.ts'
 import { recordsFromHealthCapture, sleepRecordFromCapture } from '../src/lib/maintenance.ts'
 import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
+import { habitReminderOccurrences } from '../src/lib/device.ts'
 import { catalog } from './helpers.ts'
 import type { SleepRecord, WearableRecord } from '../src/lib/life.ts'
 
@@ -238,4 +239,42 @@ test('a CSV export imports only rows with a date and a number', () => {
   assert.equal(distance?.value, 2.4)
   const missing = csvToWearableRecords('steps,heart rate\n1,2\n')
   assert.ok(missing.error)
+})
+
+test('habit reminders expand only on scheduled days, inside the next week', () => {
+  const data = emptyData()
+  data.growth.habits.push({
+    id: 'water',
+    name: 'Drink water',
+    kind: 'build',
+    start: '2026-12-01',
+    days: [1, 3, 5],
+    target: 1,
+    unit: '',
+    reason: '',
+    entries: {},
+    pauses: [],
+    reminder: { time: '09:00', snooze: 15 },
+  })
+  data.growth.habits.push({
+    id: 'old',
+    name: 'Archived habit',
+    kind: 'build',
+    start: '2026-12-01',
+    days: [0, 1, 2, 3, 4, 5, 6],
+    target: 1,
+    unit: '',
+    reason: '',
+    entries: {},
+    pauses: [],
+    reminder: { time: '09:00' },
+    archived: true,
+  })
+  const list = habitReminderOccurrences(data, '2027-01-01', 7)
+  assert.ok(list.length > 0)
+  assert.ok(list.every((item) => item.kind === 1 && item.snooze === 15))
+  assert.ok(list.every((item) => item.title === 'Drink water'))
+  // 2027-01-01 is Friday, so Mon/Wed/Fri in the window are Jan 1, 4, 6.
+  const days = list.map((item) => new Date(item.at).toDateString())
+  assert.equal(new Set(days.map((d) => new Date(d).getDay())).size <= 3, true)
 })

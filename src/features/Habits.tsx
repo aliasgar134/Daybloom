@@ -38,6 +38,9 @@ import {
   paused,
   putHabit,
   runs,
+  scheduleText,
+  goalOn,
+  setGoal,
   togglePause,
   weekdays,
   type Habit,
@@ -108,6 +111,11 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
         <button className="habit-name" onClick={() => open({ kind: 'habit', habit: h })}>
           <strong>{h.name}</strong>
           <small>{prompt}</small>
+          <small className="habit-schedule">
+            {scheduleText(h)}
+            {h.reminder ? ` · ⏰ ${h.reminder.time}` : ''}
+            {h.archived ? ' · archived' : ''}
+          </small>
         </button>
         {active &&
           (h.kind === 'count' ? (
@@ -347,11 +355,28 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
   const [days, setDays] = useState(base?.days || everyDay)
   const [start, setStart] = useState(base?.start || today)
   const [error, err] = useState('')
+  const [unit_, setUnitMode] = useState<'days' | 'weeks' | 'months'>(base?.schedule?.unit || 'days')
+  const [interval, setInterval] = useState(String(base?.schedule?.interval || 1))
+  const [monthDay, setMonthDay] = useState(String(base?.schedule?.monthDay || Number((base?.start || today).slice(8)) || 1))
+  const [reminder, setReminder] = useState(base?.reminder?.time || '')
+  const [snooze, setSnooze] = useState<'5' | '10' | '15'>(String(base?.reminder?.snooze || '10') as '5' | '10' | '15')
+  const [archived, setArchived] = useState(base?.archived === true)
   const locked = habit && Object.keys(habit.entries).length > 0
   const activePause = habit && paused(habit)
+  const intervalOk = Number.isInteger(Number(interval)) && +interval >= 1 && +interval <= 900
   function submit() {
-    if (!days.length || !name.trim() || !start || (kind === 'count' && !unit.trim()))
+    if (!intervalOk) return err('Choose an interval from 1 to 900.')
+    if ((!days.length && unit_ !== 'months') || !name.trim() || !start || (kind === 'count' && !unit.trim()))
       return err('Enter a name, choose your days and check your target.')
+    const step = Math.max(1, Math.min(900, Math.round(Number(interval) || 1)))
+    const schedule =
+      unit_ === 'days' && step === 1
+        ? undefined
+        : {
+            unit: unit_,
+            interval: step,
+            monthDay: unit_ === 'months' ? Math.max(1, Math.min(31, Math.round(Number(monthDay) || 1))) : undefined,
+          }
     const next: Habit = {
       name: name.trim(),
       kind,
@@ -359,10 +384,18 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
       reason: reason.trim(),
       target: kind === 'count' ? Number(target) : 1,
       unit: kind === 'count' ? unit.trim() : '',
-      days,
+      days: unit_ === 'months' && !days.length ? everyDay : days,
       id: habit?.id || newId(),
       pauses: habit?.pauses || [],
       entries: habit?.entries || {},
+      schedule,
+      reminder: reminder ? { time: reminder, snooze: Number(snooze) as 5 | 10 | 15 } : undefined,
+      archived,
+      color: habit?.color,
+      icon: habit?.icon,
+      pinned: habit?.pinned,
+      goalHistory: habit?.goalHistory,
+      photo: habit?.photo,
     }
     save(next)
     close()
@@ -449,21 +482,85 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
             onChange={(e) => setStart(e.target.value)}
           />
         </label>
-        <fieldset>
-          <legend>Repeat on</legend>
-          <div className="weekday-options">
-            {everyDay.map((n) => (
-              <button
-                type="button"
-                key={n}
-                aria-pressed={days.includes(n)}
-                onClick={() => setDays(days.includes(n) ? days.filter((i) => i !== n) : [...days, n])}
-              >
-                {weekdays[n]}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <Segments
+          label="Schedule"
+          values={[
+            ['days', 'Days'],
+            ['weeks', 'Weeks'],
+            ['months', 'Monthly'],
+          ]}
+          value={unit_}
+          onChange={(v) => setUnitMode(v as 'days' | 'weeks' | 'months')}
+        />
+        {unit_ !== 'months' && (
+          <fieldset>
+            <legend>Repeat on</legend>
+            <div className="weekday-options">
+              {everyDay.map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  aria-pressed={days.includes(n)}
+                  onClick={() => setDays(days.includes(n) ? days.filter((i) => i !== n) : [...days, n])}
+                >
+                  {weekdays[n]}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        <div className="columns">
+          <label>
+            Every
+            <input
+              type="number"
+              min={1}
+              max={900}
+              step={1}
+              value={interval}
+              onChange={(e) => setInterval(e.target.value)}
+              aria-label="Interval"
+            />
+          </label>
+          {unit_ === 'months' && (
+            <label>
+              Day of month
+              <input
+                type="number"
+                min={1}
+                max={31}
+                step={1}
+                value={monthDay}
+                onChange={(e) => setMonthDay(e.target.value)}
+              />
+            </label>
+          )}
+          <label>
+            Reminder (optional)
+            <input type="time" value={reminder} onChange={(e) => setReminder(e.target.value)} aria-label="Habit reminder time" />
+          </label>
+          {reminder && (
+            <label>
+              Snooze
+              <select value={snooze} onChange={(e) => setSnooze(e.target.value as '5' | '10' | '15')}>
+                <option value="5">5 minutes</option>
+                <option value="10">10 minutes</option>
+                <option value="15">15 minutes</option>
+              </select>
+            </label>
+          )}
+        </div>
+        <p className="hint small">
+          {unit_ === 'days' && +interval > 1
+            ? `Scheduled every ${interval} day${+interval > 1 ? 's' : ''} from the start date.`
+            : unit_ === 'weeks'
+              ? `Scheduled on the chosen days once every ${interval} week${+interval > 1 ? 's' : ''}.`
+              : unit_ === 'months'
+                ? `Scheduled on day ${monthDay} of every month.`
+                : days.length === 7
+                  ? 'Every day.'
+                  : 'Chosen weekdays only.'}
+        </p>
         {locked && (
           <p className="hint">
             Changes to the schedule or target recalculate past streaks. Your check-ins are kept.
@@ -473,6 +570,12 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
           Why this matters <small className="hint">(optional)</small>
           <textarea maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
         </label>
+        {habit && (
+          <label className="row">
+            <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Archive this habit
+            (keeps your history, hides it from today’s list)
+          </label>
+        )}
         {habit && (
           <div className="row-actions-inline">
             <LinkButton
@@ -517,6 +620,36 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
     </Sheet>
   )
 }
+export function HabitGoalControl({ habit: h }: { habit: Habit }) {
+  const { today, toast } = useApp()
+  const { save } = useHabits()
+  const [value, setValue] = useState(String(h.target))
+  if (h.kind !== 'count') return null
+  const goal = goalOn(h, today)
+  return (
+    <div className="row goal-control">
+      <label>
+        Goal from today
+        <input type="number" min={1} max={1000000} value={value} onChange={(e) => setValue(e.target.value)} />
+      </label>
+      <Button
+        tone="pale"
+        className="small"
+        disabled={!(Number(value) >= 1) || Number(value) === h.target}
+        onClick={() => {
+          save(setGoal(h, today, Math.max(1, Math.round(Number(value)))))
+          toast('Goal updated. Earlier days keep their old goal.')
+        }}
+      >
+        Update goal
+      </Button>
+      <small className="hint small">
+        Today’s goal: {goal.target} {goal.unit}
+      </small>
+    </div>
+  )
+}
+
 export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLog' }>) {
   const { today, toast, close } = useApp()
   const { change } = useHabits()
@@ -555,6 +688,7 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
         <div className="habit-detail">
           <h3>{h.name}</h3>
           {h.reason && <p className="subtle">{h.reason}</p>}
+          <HabitGoalControl habit={h} />
         </div>
         {h.kind === 'count' ? (
           <>

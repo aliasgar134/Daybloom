@@ -1269,3 +1269,54 @@ html[data-font-scale='sm'] {
 html[data-font-scale='lg'] {
   font-size: 17px;
 }
+
+/* ------------------------------------------------------ education art --- */
+.edu-art {
+  width: 100%;
+  max-width: 460px;
+  height: auto;
+  border-radius: var(--radius-md);
+  display: block;
+  margin: 4px 0 12px;
+}
+
+.legal-notices h3 {
+  margin: 14px 0 4px;
+  font-size: 0.95rem;
+}
+.legal-notices p,
+.legal-notices li {
+  font-size: 0.86rem;
+  line-height: 1.55;
+}
+.legal-notices ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.habit-schedule {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.goal-control {
+  align-items: flex-end;
+  gap: 10px;
+}
+.goal-control label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.goal-control input {
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  background: var(--paper);
+  width: 120px;
+}

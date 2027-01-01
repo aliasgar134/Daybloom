@@ -339,6 +339,15 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
         </p>
       </section>
 
+      <section className="card">
+        <h2>How data gets here</h2>
+        <img className="edu-art" src="/illustrations/watch-sources.svg" alt="HONOR Health or Mi Fitness writes to Health Connect, and Daybloom reads only what you allow" />
+        <p className="hint small">
+          Your watch app writes measurements to Android Health Connect. Daybloom reads the types you permit, keeps the
+          source and time with each value, and never uploads any of it.
+        </p>
+      </section>
+
       <section className="card permissions-card">
         <h2>What we ask for and why</h2>
         <ul>

@@ -317,6 +317,11 @@ public final class MainActivity extends Activity {
     }
     public final class Device {
         @JavascriptInterface public boolean healthSupported(){return healthAvailable();}
+        /** available / needs_update / update_required / unsupported_android_version / unavailable. */
+        @JavascriptInterface public String healthCapability(){
+            if(Build.VERSION.SDK_INT<34)return "unsupported_android_version";
+            return HealthReader.capability(MainActivity.this);
+        }
         /** Metrics the user has actually allowed, so the UI never claims more. */
         @JavascriptInterface public String healthPermissions(){
             if(!healthAvailable())return "[]";

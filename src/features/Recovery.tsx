@@ -223,6 +223,7 @@ export function RecoveryPage({ panels }: { panels?: React.ReactNode }) {
                   Breathe slowly and notice the wave. It usually fades in 10–20 minutes. This curve is an illustration — not a
                   measurement of your brain.
                 </p>
+                <img className="edu-art" src="/illustrations/urge-wave.svg" alt="An urge rises, peaks and fades over about twenty minutes" />
                 <div className="urge-wave" aria-hidden>
                   {waves.map((w) => (
                     <i key={w.minutes} style={{ height: `${(w.value / maxWave) * 100}%` }} title={`${w.minutes} min`} />
@@ -302,6 +303,9 @@ export function RecoveryPage({ panels }: { panels?: React.ReactNode }) {
                 {showEducation ? 'Hide' : 'Show'}
               </Button>
             </div>
+            {showEducation && (
+              <img className="edu-art" src="/illustrations/habit-loop.svg" alt="A cue leads to a routine, and the reward feeds back into the cue" />
+            )}
             {showEducation && (
               <div className="edu-list">
                 {recoveryEducation.map((e) => (

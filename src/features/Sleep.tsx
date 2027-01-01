@@ -179,6 +179,7 @@ export function SleepPage({ panels }: { panels?: React.ReactNode }) {
             <Sun size={18} /> To wake at {wakeTarget}, aim for bed around <strong>{suggested}</strong> for 8 hours.
           </p>
           <p className="hint small">Most people also need 15–20 minutes to fall asleep. Adjust as you learn your own pattern.</p>
+          <img className="edu-art" src="/illustrations/sleep-regularity.svg" alt="Two clusters of dots show steady bed and wake times" />
         </section>
 
         {insights.stages && stageTotal > 0 && (

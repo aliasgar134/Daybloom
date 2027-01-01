@@ -19,7 +19,7 @@ import {
 import { Button, Segments, Sheet, SymbolTile } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { device, exportBackup, healthSupported } from '../lib/device.ts'
-import { HeartPulse } from 'lucide-react'
+import { HeartPulse, Scale } from 'lucide-react'
 import { defaultGoals, emptyData, type Data, type Goals } from '../lib/model.ts'
 import { hasJournal, parseRecords } from '../lib/records.ts'
 import { duration } from '../lib/dates.ts'
@@ -293,6 +293,7 @@ export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'da
                 </label>
               )}
               <SettingLink icon={Sparkles} title="About Bloom AI" onClick={() => open({ kind: 'about' })} />
+              <SettingLink icon={Scale} title="Legal notices & credits" onClick={() => open({ kind: 'legal' })} />
               <SettingLink
                 icon={BookOpen}
                 title={
@@ -611,6 +612,59 @@ export function AccessSheet() {
         )}
         <div className="privacy-foot">
           <ShieldCheck size={17} /> Your activity stays on this device.
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
+// In-app legal notices. GymMane's ADDITIONAL_TERMS requires the notice
+// "Based on GymMane by InlitX" to appear in a visible legal screen; the same
+// sheet lists every upstream project, its licence and the data sources.
+export function LegalSheet() {
+  const { close } = useApp()
+  return (
+    <Sheet title="Legal notices & credits">
+      <div className="form about legal-notices">
+        <h3>Daybloom</h3>
+        <p>
+          Daybloom is free software distributed under the GNU General Public Licence, version 3 only. The complete
+          corresponding source is the repository that built this app. No paid service, analytics or remote account is
+          used; your records stay on this device.
+        </p>
+        <h3>Based on GymMane by InlitX</h3>
+        <p>
+          The nutrition, portion and macro handling in Daybloom is <strong>Based on GymMane by InlitX</strong> (GPL-3.0-only,
+          pinned revision 49eb6b75). Gym-specific programmes, workout generators and body-art features were not used.
+        </p>
+        <h3>Other upstream projects</h3>
+        <ul>
+          <li>
+            <strong>Streak</strong> by InlitX — GPL-3.0-only, with additional terms. Habit schedules, rest days, goal history
+            and statistics follow Streak’s behaviour. Daybloom is not based on Streak and contains no Streak source code.
+          </li>
+          <li>
+            <strong>Tiqo</strong> by Tiqotiqo — GPL-3.0-only. Quick-add tokens, subtasks, dependencies, quadrants, note links
+            and spaced-repetition cards follow Tiqo’s behaviour. Daybloom is not based on Tiqo.
+          </li>
+          <li>
+            <strong>curbox-android</strong> by curbox-app — GPL-3.0-only. Studied for digital-wellbeing behaviour; no source
+            copied.
+          </li>
+        </ul>
+        <h3>Data and assets</h3>
+        <ul>
+          <li>FoodData Central, USDA Agricultural Research Service (public domain, CC0).</li>
+          <li>Illustrations and app icons are original Daybloom artwork.</li>
+          <li>DM Sans and Plus Jakarta Sans, SIL Open Font Licence 1.1.</li>
+          <li>React, React DOM and Lucide icons, MIT Licence.</li>
+        </ul>
+        <p className="hint small">
+          Full attribution, licence texts and the complete inventory are in docs/THIRD_PARTY_NOTICES.md and
+          docs/SOURCE_AUDIT.md in the corresponding source. No diagnostic claim is made anywhere in this app.
+        </p>
+        <div className="form-footer">
+          <Button onClick={close}>Done</Button>
         </div>
       </div>
     </Sheet>

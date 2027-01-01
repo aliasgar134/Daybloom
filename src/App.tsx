@@ -30,6 +30,7 @@ import { FocusButton, FocusPage, FocusSheet, TimerDone } from './features/Focus.
 import {
   AccessSheet,
   Avatar,
+  LegalSheet,
   EraseSheet,
   RestoreSheet,
   SettingsSheet,
@@ -533,6 +534,8 @@ function Panels({ panel }: { panel: Panel }) {
       return <SettingsSheet section={panel.section} />
     case 'about':
       return <AboutBloom />
+    case 'legal':
+      return <LegalSheet />
     case 'access':
       return <AccessSheet />
     case 'start':

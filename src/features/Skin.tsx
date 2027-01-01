@@ -179,6 +179,7 @@ export function SkinPage({ panels }: { panels?: React.ReactNode }) {
 
         <section className="card skin-guide">
           <h2>Gentle, evidence-based care</h2>
+          <img className="edu-art" src="/illustrations/skin-barrier.svg" alt="Three gentle steps: cleanse, moisturise and sunscreen" />
           <ul>
             {skincareGuide.map((line) => (
               <li key={line}>{line}</li>
