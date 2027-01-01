@@ -115,6 +115,7 @@ export function planIcsImport(raw: string, tasks: Task[], today: string, options
           day: occ.day,
           time,
           duration: minutes,
+          durationEstimated: !known || occ.allDay ? true : undefined,
           notes: note.replace(/\r/g, '').trim().slice(0, 1500),
           category: options.category ?? 'Personal',
           important: false,

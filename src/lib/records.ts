@@ -97,6 +97,7 @@ function validTask(t: Task) {
     !!t.id &&
     str(t.notes, 1500) &&
     int(t.duration, 1, 720) &&
+    (t.durationEstimated === undefined || typeof t.durationEstimated === 'boolean') &&
     (t.series === undefined ||
       (!t.planStep &&
         plain(t.series) &&

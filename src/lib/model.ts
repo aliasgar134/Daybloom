@@ -12,6 +12,8 @@ export type Task = {
   day: string
   time: string
   duration: number
+  // True when the length is a placeholder (for example an imported event with no end), not a measured time.
+  durationEstimated?: boolean
   important: boolean
   done: boolean
   notes: string

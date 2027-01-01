@@ -185,7 +185,12 @@ export function parseIcs(raw: string): IcsEvent[] {
     }
     if (upper === 'END:VEVENT' && cur) {
       if (out.length >= MAX_ICS_EVENTS) break
-      if ((cur['STATUS'] ?? '').trim().toUpperCase() !== 'CANCELLED') out.push(buildEvent(cur, params, ex, moved))
+      if ((cur['STATUS'] ?? '').trim().toUpperCase() !== 'CANCELLED') {
+        out.push(buildEvent(cur, params, ex, moved))
+      } else {
+        // A cancelled single instance is not shown, but its slot in the series must still be removed.
+        excludeOverride(cur, params, moved)
+      }
       cur = null
       continue
     }
@@ -291,11 +296,7 @@ function buildEvent(
     }
   }
 
-  const rid = parseIcsDate(cur['RECURRENCE-ID'] ?? '', params['RECURRENCE-ID'] ?? '')
-  if (rid && !rid.unresolved && hasUid) {
-    if (!moved.has(uid)) moved.set(uid, new Set())
-    moved.get(uid)!.add(rid.day + (rid.time ? 'T' + rid.time : ''))
-  }
+  excludeOverride(cur, params, moved)
   return {
     ...base,
     uid,
@@ -470,4 +471,14 @@ export function exportIcs(tasks: IcsTaskLike[], now: Date = new Date()): string 
   }
   parts.push('END:VCALENDAR')
   return parts.join('\r\n') + '\r\n'
+}
+
+// A RECURRENCE-ID names the series slot an override replaces (moved or cancelled),
+// so the generated original at that slot is removed from the expansion.
+function excludeOverride(cur: Record<string, string>, params: Record<string, string>, moved: Map<string, Set<string>>) {
+  const uid = (cur['UID'] ?? '').trim()
+  const rid = parseIcsDate(cur['RECURRENCE-ID'] ?? '', params['RECURRENCE-ID'] ?? '')
+  if (!uid || !rid || rid.unresolved) return
+  if (!moved.has(uid)) moved.set(uid, new Set())
+  moved.get(uid)!.add(rid.day + (rid.time ? 'T' + rid.time : ''))
 }

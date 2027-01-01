@@ -251,7 +251,7 @@ export function TasksPage() {
           <h1>Tasks</h1>
           <p>
             {remaining.length
-              ? `${remaining.length} left today · ${duration(remaining.reduce((n, t) => n + t.duration, 0))} planned`
+              ? `${remaining.length} left today · ${duration(remaining.reduce((n, t) => (t.durationEstimated ? n : n + t.duration), 0))} planned${remaining.some((t) => t.durationEstimated) ? ' (estimated lengths not counted)' : ''}`
               : arr.length
                 ? 'All done for today'
                 : 'No tasks planned for today'}
@@ -422,7 +422,14 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
     e.preventDefault()
     if (!task.title.trim()) return setError('Give your task a name.')
     if (!task.day) return setError('Choose a date.')
-    const value = { ...task, duration: Number(length), title: task.title.trim(), notes: task.notes.trim() }
+    // Setting a length is the user measuring it, so it stops being an estimate.
+    const value = {
+      ...task,
+      duration: Number(length),
+      durationEstimated: Number(length) === task.duration ? task.durationEstimated : false,
+      title: task.title.trim(),
+      notes: task.notes.trim(),
+    }
     if (repeat) {
       const generated = createSeries(value, repeat)
       if (!generated.length)
@@ -446,7 +453,7 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
           t.id === existing.id
             ? value
             : previous.has(t.id)
-              ? { ...t, title, time, category, duration, important, notes }
+              ? { ...t, title, time, category, duration, important, notes, durationEstimated: value.durationEstimated }
               : t,
         ),
       }))

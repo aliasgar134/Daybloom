@@ -1443,3 +1443,53 @@ test('a stored rank survives the journal validator, and a bad rank is rejected',
   const bad = JSON.stringify({ ...data, tasks: [{ ...task, rank: -5 }], timer: undefined, reminders: false, limitReminders: false })
   assert.throws(() => parseRecords(bad), /valid Daybloom backup/)
 })
+
+test('a cancelled single instance removes its slot from the series but is not shown', () => {
+  const raw = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:series-cancel',
+    'SUMMARY:Standup',
+    'DTSTART:20270105T090000',
+    'DTEND:20270105T091500',
+    'RRULE:FREQ=DAILY;COUNT=3',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:series-cancel',
+    'RECURRENCE-ID:20270106T090000',
+    'SUMMARY:Standup',
+    'DTSTART:20270106T090000',
+    'STATUS:CANCELLED',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const occ = expandIcs(parseIcs(raw), '2027-01-01', '2027-01-10')
+  assert.deepEqual(occ.map((o) => o.day), ['2027-01-05', '2027-01-07'], 'the cancelled 6 January instance is removed')
+})
+
+test('an imported event without an end is marked as an estimated length, a measured one is not', () => {
+  const raw = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'BEGIN:VEVENT',
+    'UID:no-end-1',
+    'SUMMARY:Open-ended',
+    'DTSTART:20270105T100000',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:measured-1',
+    'SUMMARY:Measured',
+    'DTSTART:20270105T140000',
+    'DTEND:20270105T150000',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const saved = applyIcsImport([], planIcsImport(raw, [], '2027-01-01', { days: 30, pastDays: 0 }))
+  const open = saved.find((t) => t.title === 'Open-ended')!
+  const measured = saved.find((t) => t.title === 'Measured')!
+  assert.equal(open.durationEstimated, true)
+  assert.equal(open.duration, 30)
+  assert.ok(!measured.durationEstimated, 'a measured length is not flagged')
+  assert.equal(measured.duration, 60)
+})
