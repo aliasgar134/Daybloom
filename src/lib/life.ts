@@ -33,6 +33,10 @@ export type CanvasCard = {
   h: number
   color: number
   pinned?: boolean
+  /** Plain text shown on the card. Never rendered as HTML. */
+  body?: string
+  /** An http or https link shown as a link. It is never fetched. */
+  url?: string
 }
 export type CanvasBoard = {
   id: string
@@ -43,6 +47,8 @@ export type CanvasBoard = {
   panX?: number
   panY?: number
   updated: string
+  /** Hash of the JSON Canvas file this board was imported from, for duplicate detection. */
+  importedFrom?: string
 }
 export function freshBoard(name = 'Board', updated = ''): CanvasBoard {
   return { id: '', name, cards: [], links: [], updated }
@@ -412,7 +418,20 @@ export const validCanvasCard = (c: unknown): c is CanvasCard =>
   num(c.w, 80, 800) &&
   num(c.h, 40, 600) &&
   int(c.color, 0, 12) &&
-  (c.pinned === undefined || typeof c.pinned === 'boolean')
+  (c.pinned === undefined || typeof c.pinned === 'boolean') &&
+  (c.body === undefined || str(c.body, 5000)) &&
+  (c.url === undefined || validHttpUrl(c.url))
+
+/** Only absolute http and https URLs. Anything else is refused, not stored. */
+export function validHttpUrl(v: unknown): boolean {
+  if (typeof v !== 'string' || v.length > 2000) return false
+  try {
+    const u = new URL(v)
+    return (u.protocol === 'http:' || u.protocol === 'https:') && u.host.length > 0
+  } catch {
+    return false
+  }
+}
 
 export const validBoard = (b: unknown): b is CanvasBoard =>
   plain(b) &&
@@ -428,6 +447,7 @@ export const validBoard = (b: unknown): b is CanvasBoard =>
   (b.zoom === undefined || num(b.zoom, 0.3, 2.5)) &&
   (b.panX === undefined || num(b.panX, -20000, 20000)) &&
   (b.panY === undefined || num(b.panY, -20000, 20000)) &&
+  (b.importedFrom === undefined || str(b.importedFrom, 40)) &&
   day(b.updated)
 
 export const validCard = (c: unknown): c is Flashcard =>

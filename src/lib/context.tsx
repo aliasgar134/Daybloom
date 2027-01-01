@@ -78,6 +78,7 @@ export type Panel =
   | { kind: 'inbox' | 'access' | 'welcome' | 'start' | 'timerDone' | 'reset' | 'about' | 'legal' }
   | { kind: 'import'; records: Data }
   | { kind: 'calendarImport' }
+  | { kind: 'canvasImport'; text: string; name: string }
 type Toast = { text: string; undo?: () => void }
 type Change = (fn: (d: Data) => Data) => void
 type ScreenStart = { date: string; week: boolean }

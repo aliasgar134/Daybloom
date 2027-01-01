@@ -117,6 +117,10 @@ export function exportCalendar(ics: string) {
   if (device) device.saveFile(ics)
   else download(ics, 'Daybloom-' + localDate() + '.ics', 'text/calendar;charset=utf-8')
 }
+export function exportCanvasFile(json: string, title: string) {
+  const stem = (title.replace(/[^\w -]+/g, '').trim() || 'Board').slice(0, 60)
+  download(json, stem + '-' + localDate() + '.canvas', 'application/json;charset=utf-8')
+}
 export function exportLedger(csv: string) {
   if (device?.saveTally) device.saveTally(csv)
   else download(csv, 'Tally-' + localDate() + '.csv', 'text/csv;charset=utf-8')

@@ -58,6 +58,7 @@ import { SkinPage } from './features/Skin.tsx'
 import { WearablesPage } from './features/Wearables.tsx'
 import { Plan2027Page } from './features/Plan2027.tsx'
 import { BloomCapture } from './features/BloomCapture.tsx'
+import { CanvasImportSheet } from './features/CanvasImport.tsx'
 import { navGroups } from './lib/context.tsx'
 import {
   BedDouble,
@@ -512,6 +513,8 @@ function Panels({ panel, today }: { panel: Panel; today: string }) {
       return <HabitStatsSheet habit={panel.habit} day={panel.day ?? today} />
     case 'calendarImport':
       return <CalendarImportSheet />
+    case 'canvasImport':
+      return <CanvasImportSheet text={panel.text} name={panel.name} />
     case 'plan':
       return <PlanSheet {...panel} />
     case 'review':

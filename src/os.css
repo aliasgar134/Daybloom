@@ -2176,3 +2176,8 @@ html.reduce-motion .skeleton {
 
 /* Calendar import notes: plain list, no bullets competing with the preview. */
 .import-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* Canvas card body and link text: plain text, wrapped, and a visible focus ring. */
+.canvas-body { margin: 4px 0 0; font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: hidden; }
+.canvas-link { display: inline-block; margin-top: 4px; font-size: 0.8rem; overflow-wrap: anywhere; }
+.canvas-link:focus-visible, .canvas-title:focus-visible { outline: 2px solid var(--accent, #7c5cff); outline-offset: 2px; }

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
-import { Frame, Link2, Minus, Plus, PlusCircle, Trash2, Unlink } from 'lucide-react'
+import { Download, Frame, Link2, Minus, Plus, PlusCircle, Trash2, Unlink, Upload } from 'lucide-react'
 import { Button } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { newId } from '../lib/model.ts'
 import { localDate } from '../lib/dates.ts'
 import { freshBoard, type CanvasBoard, type CanvasCard } from '../lib/life.ts'
+import { CANVAS_MAX_BYTES, exportCanvas } from '../lib/canvasIo.ts'
+import { exportCanvasFile } from '../lib/device.ts'
+import { safeHref } from '../lib/noteHtml.ts'
 
 // A free-form board: notes as cards you can drag, link and zoom around. The
 // whole board is stored in the journal (boards[]), so a layout survives a reload.
@@ -15,7 +18,7 @@ const MAX_ZOOM = 2
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
 export function CanvasBoardPanel({ noteTitles }: { noteTitles?: { id: string; title: string }[] }) {
-  const { data, update, today, toast, sample } = useApp()
+  const { data, update, today, toast, sample, open } = useApp()
   const boards = data.life?.boards ?? []
   const [boardId, setBoardId] = useState(boards[0]?.id ?? '')
   const board = boards.find((b) => b.id === boardId) ?? boards[0]
@@ -26,6 +29,24 @@ export function CanvasBoardPanel({ noteTitles }: { noteTitles?: { id: string; ti
   const stage = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: string; startX: number; startY: number; originX: number; originY: number } | null>(null)
   const panDrag = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  // A JSON Canvas file is read here and handed to the import sheet; nothing is written until the user confirms.
+  async function pickFile(file: File) {
+    if (file.size > CANVAS_MAX_BYTES) return toast('That canvas file is larger than 8 MB.')
+    if (!/\.(canvas|json)$/i.test(file.name) && !/json/i.test(file.type)) return toast('Choose a .canvas file.')
+    try {
+      const text = await file.text()
+      open({ kind: 'canvasImport', text, name: file.name })
+    } catch {
+      toast('That file could not be read.')
+    }
+  }
+  function exportBoard() {
+    if (!board) return
+    exportCanvasFile(exportCanvas(board, (data.life?.notes ?? []).map((n) => ({ id: n.id, title: n.title || 'Untitled note' }))), board.name)
+    toast('Canvas exported')
+  }
 
   useEffect(() => {
     if (boardId && boards.some((b) => b.id === boardId)) return
@@ -206,6 +227,22 @@ export function CanvasBoardPanel({ noteTitles }: { noteTitles?: { id: string; ti
           </p>
         </div>
         <div className="actions">
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".canvas,application/json"
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void pickFile(file)
+            }}
+          />
+          <Button tone="text" className="small" onClick={() => fileInput.current?.click()} disabled={sample}>
+            <Upload size={15} /> Import canvas
+          </Button>
           <select aria-label="Board" value={board?.id ?? ''} onChange={(e) => setBoardId(e.target.value)}>
             {boards.length === 0 && <option value="">No boards yet</option>}
             {boards.map((b) => (
@@ -247,6 +284,9 @@ export function CanvasBoardPanel({ noteTitles }: { noteTitles?: { id: string; ti
             </label>
             <Button tone="pale" className="small" onClick={addBlank}>
               <Plus size={15} /> Blank card
+            </Button>
+            <Button tone="text" className="small" onClick={exportBoard}>
+              <Download size={15} /> Export canvas
             </Button>
             <Button tone="text" className="small" onClick={() => changeZoom(zoom - 0.1)}>
               <Minus size={15} /> Zoom out
@@ -313,6 +353,18 @@ export function CanvasBoardPanel({ noteTitles }: { noteTitles?: { id: string; ti
                     onChange={(e) => renameCard(c.id, e.target.value)}
                     onPointerDown={(e) => e.stopPropagation()}
                   />
+                  {c.body && <p className="canvas-body">{c.body}</p>}
+                  {c.url && safeHref(c.url) && (
+                    <a
+                      className="canvas-link"
+                      href={safeHref(c.url)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {c.url.replace(/^https?:\/\//, '').slice(0, 80)}
+                    </a>
+                  )}
                   <div className="canvas-actions">
                     <button
                       type="button"
