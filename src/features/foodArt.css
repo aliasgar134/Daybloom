@@ -1,0 +1,207 @@
+/* Food illustrations are redundant with adjacent labels. Reserve space
+   before decode and size the canvas once, including in Android WebView 74. */
+.db-food-art,
+.list-line > .db-food-art:not(.symbol) {
+  --thumb: 3.15rem;
+  display: inline-grid;
+  width: var(--thumb);
+  height: var(--thumb);
+  min-width: 0;
+  flex: 0 0 var(--thumb);
+  place-items: center;
+  border-radius: 50%;
+  color: var(--green);
+  background: var(--mint);
+  line-height: 0;
+  align-self: center;
+}
+.db-food-art.db-art-fruit,
+.db-art-snacks,
+.db-art-protein {
+  color: #a24a30;
+  background: #fcebe1;
+}
+.db-art-grains,
+.db-art-flavour,
+.db-art-nuts {
+  color: #825311;
+  background: #fcf1d7;
+}
+.db-art-personal,
+.db-art-beans {
+  color: #6e4f8f;
+  background: var(--lilac);
+}
+.db-art-dairy,
+.db-art-drinks {
+  color: #28637c;
+  background: #e6f1f6;
+}
+.db-food-art.db-pictured,
+.list-line > .db-food-art.db-pictured:not(.symbol) {
+  background: transparent;
+}
+.db-food-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.db-food-art svg {
+  display: block;
+  width: 52%;
+  height: 52%;
+}
+.db-food-plate {
+  --dish: 5rem;
+  display: inline-grid;
+  position: relative;
+  flex: none;
+  width: var(--dish);
+  height: var(--dish);
+  color: #688876;
+  place-items: center;
+  border-radius: 50%;
+  background: #fcf7e8;
+  box-shadow:
+    inset 0 0 0 2px #fff9e9,
+    inset 0 0 0 4px #dddac6,
+    0 4px 6px rgba(30, 48, 40, 0.16);
+  transform: rotate(-7deg);
+}
+.db-food-plate::before {
+  content: '';
+  position: absolute;
+  top: 9%;
+  left: 9%;
+  right: 9%;
+  bottom: 9%;
+  border-radius: 50%;
+  border: 1px solid #e1decb;
+  box-shadow: inset 0 2px 4px #ddd7c5;
+}
+.db-food-plate > .db-food-art {
+  position: absolute;
+  width: 59%;
+  height: 59%;
+  top: 28%;
+  left: 5%;
+  transform: rotate(-9deg);
+}
+.db-food-plate > .db-food-art:nth-child(2) {
+  left: 37%;
+  top: 19%;
+  transform: rotate(10deg);
+}
+.db-plate-1 > .db-food-art {
+  width: 86%;
+  height: 86%;
+  left: 7%;
+  top: 7%;
+  transform: rotate(7deg);
+}
+.db-plate-1 > .db-food-art:not(.db-pictured) {
+  width: 66%;
+  height: 66%;
+  left: 17%;
+  top: 17%;
+}
+.db-plate-3 > .db-food-art:first-child {
+  top: 12%;
+  left: 2%;
+}
+.db-plate-3 > .db-food-art:nth-child(2) {
+  top: 7%;
+  left: 42%;
+  width: 54%;
+  height: 54%;
+}
+.db-plate-3 > .db-food-art:nth-child(3) {
+  top: 42%;
+  left: 29%;
+  width: 55%;
+  height: 55%;
+  transform: rotate(5deg);
+}
+.db-food-plate > svg {
+  width: 58%;
+  height: 58%;
+}
+.food-hit.db-food-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0;
+  align-items: center;
+}
+.db-food-tile .db-hit-text {
+  font-size: 0.97rem;
+  line-height: 1.35;
+  text-align: left;
+}
+.db-food-tile .db-hit-text b {
+  font-size: 0.84rem;
+  color: var(--green);
+  font-weight: 690;
+}
+.db-food-tile .db-hit-text small {
+  font-size: 0.84rem;
+  color: #56665d;
+}
+.db-food-tile.food-hit > .list-line {
+  min-width: 0;
+  align-items: center;
+  min-height: 4.9rem;
+  padding: 0.65rem 0;
+  gap: 0.65rem;
+}
+.db-food-tile .icon-button,
+.food-detail .icon-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: #56685d;
+}
+.db-food-tile .icon-button[aria-pressed='true'],
+.food-detail .icon-button[aria-pressed='true'] {
+  color: #b44443;
+  background: #fff1ec;
+}
+.db-hit-preview {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.8rem 0.9rem;
+  margin-bottom: 0.7rem;
+  border-radius: 14px;
+  background: var(--mint);
+  color: var(--deep);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.db-hit-preview button {
+  justify-self: start;
+  min-height: 44px;
+}
+@media (max-width: 360px) {
+  .db-food-tile.food-hit > .list-line {
+    gap: 0.42rem;
+  }
+  .db-food-tile .list-line > .db-food-art:not(.symbol) {
+    --thumb: 2.4rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .db-food-tile .list-line > .db-food-art,
+  html:not(.reduce-motion) .db-food-tile .icon-button svg {
+    transition: transform 0.15s cubic-bezier(0.22, 0.72, 0.3, 1);
+  }
+  html:not(.reduce-motion) .db-food-tile .list-line:active > .db-food-art,
+  html:not(.reduce-motion) .db-food-tile .icon-button:active svg {
+    transform: scale(0.93);
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .db-food-tile .list-line:hover > .db-food-art {
+    transform: rotate(-4deg) scale(1.055);
+  }
+}

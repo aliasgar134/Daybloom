@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Apple,
   BookOpen,
   Check,
   ChevronRight,
@@ -8,7 +7,6 @@ import {
   Coffee,
   Croissant,
   Heart,
-  Leaf,
   Moon,
   Plus,
   Search,
@@ -28,7 +26,6 @@ import {
   Empty,
   IconButton,
   LinkButton,
-  Progress,
   Segments,
   Sheet,
   SymbolTile,
@@ -38,7 +35,7 @@ import {
   keys,
   labelNut,
   levels,
-  logFood,
+  validFood,
   mealNow,
   meals,
   nutrients,
@@ -60,136 +57,36 @@ import { newId } from '../lib/model.ts'
 import { composeFood } from '../lib/food.ts'
 import { loadCatalogue } from '../lib/catalog.ts'
 import { offset } from '../lib/dates.ts'
+import { FoodArt, FoodPlate, FoodTile } from './FoodArt.tsx'
+import { FoodReport, Energy, MiniNutrients, NutrientList } from './FoodProgress.tsx'
+import {
+  filterFoods,
+  foodGroups,
+  foodSource,
+  preparations,
+  thumbPageSize,
+  type FoodGroup,
+  type Preparation,
+} from '../lib/foodPresentation.ts'
+import { adultBmi, detailedAmount, kiloJoules } from '../lib/foodReport.ts'
+import {
+  canSaveMeal,
+  canStoreFood,
+  putMeal,
+  restoreMeal,
+  undoMeal,
+  validFoodDay,
+} from '../lib/foodChanges.ts'
+import './foodDiary.css'
 
 const mealIcons = { Breakfast: Croissant, Lunch: Sun, Dinner: Moon, Snack: Coffee }
 const tints = { Breakfast: 'orange', Lunch: 'green', Dinner: 'purple', Snack: 'coral' }
-const macro = ['protein', 'carb', 'fat'] as const
+const views = [
+  ['diary', 'Diary'],
+  ['plan', 'Plan & shop'],
+  ['report', 'History'],
+] as const
 type Result = ReturnType<typeof diary>
-function MiniNutrients({ nut, partial }: { nut: Nutrition; partial?: Set<Nutrient> }) {
-  return (
-    <div className="macro-grid">
-      {macro.map((key) => (
-        <div key={key}>
-          <span>{nutrients[key][0]}</span>
-          <strong>
-            {labelNut(nut, key)}
-            {partial?.has(key) && nut[key] !== undefined ? ' *' : ''}
-          </strong>
-        </div>
-      ))}
-    </div>
-  )
-}
-function Energy({ result, profile }: { result: Result; profile?: NutritionProfile }) {
-  const { totals, items, partial } = result
-  const ref = references(profile)?.reference
-  const { open } = useApp()
-  const calories = Math.round(totals.kcal)
-  const meals = new Set(items.map((x) => x.entry.meal)).size
-  return (
-    <section className="card energy-card">
-      <div className="energy-lead">
-        <svg viewBox="0 0 100 100" className="energy-ring" aria-hidden="true">
-          <circle cx="50" cy="50" r="42" fill="none" stroke="#d5e7d0" strokeWidth="9" />
-          {ref && (
-            <circle
-              cx="50"
-              cy="50"
-              r="42"
-              pathLength="100"
-              fill="none"
-              stroke="#438154"
-              strokeWidth="9"
-              strokeDasharray={Math.min(100, (100 * calories) / ref.kcal) + ' 100'}
-              strokeLinecap={calories ? 'round' : 'butt'}
-              transform="rotate(-90 50 50)"
-            />
-          )}
-          <Apple x={32} y={31} width="36" height="36" strokeWidth={1.7} color="#30684a" />
-        </svg>
-        <div>
-          <span>Energy logged</span>
-          <strong>
-            {calories.toLocaleString('en-IN')} <small>kcal</small>
-          </strong>
-          <p>
-            {ref
-              ? 'Estimated need around ' + ref.kcal.toLocaleString('en-IN') + ' kcal/day'
-              : meals
-                ? meals + (meals === 1 ? ' meal logged' : ' meals logged')
-                : 'Start with your first meal'}
-          </p>
-        </div>
-      </div>
-      <MiniNutrients nut={totals} partial={partial} />
-      <LinkButton onClick={() => open({ kind: 'profileFood' })}>
-        {profile ? 'Review my nutrition profile' : 'Estimate my daily needs'}
-      </LinkButton>
-    </section>
-  )
-}
-function NutrientList({ result, profile }: { result: Result; profile?: NutritionProfile }) {
-  const { open } = useApp()
-  const { totals, partial } = result
-  const ref = references(profile)
-  return (
-    <section className="card info-card">
-      <CardTitle
-        icon={Leaf}
-        tone="green"
-        title="Nutrients"
-        aside={
-          <IconButton
-            label="Nutrition profile"
-            className="outlined"
-            onClick={() => open({ kind: 'profileFood' })}
-          >
-            <Settings2 size={18} />
-          </IconButton>
-        }
-      />
-      <div className="nutrition-list">
-        {keys.slice(1).map((key) => {
-          const max = key === 'carb' || key === 'fat' ? ref?.high[key] : undefined
-          const amount = totals[key]
-          const upper = ref && (max ?? ref.reference[key])
-          const range =
-            ref &&
-            (max
-              ? ref.reference[key] + '–' + max
-              : (key === 'sodium' ? 'under ' : '') + ref.reference[key].toLocaleString('en-IN'))
-          return (
-            <div key={key}>
-              <div className="spread">
-                <strong>{nutrients[key][0]}</strong>
-                <span>
-                  {labelNut(totals, key)}
-                  {partial.has(key) && amount != null ? ' *' : ''}
-                  {range && (
-                    <small>
-                      {' '}
-                      / {range} {nutrients[key][1]}
-                    </small>
-                  )}
-                </span>
-              </div>
-              {upper && (
-                <Progress value={amount || 0} total={upper} tone={key === 'sodium' ? 'orange' : 'green'} />
-              )}
-            </div>
-          )
-        })}
-      </div>
-      <p className="hint nutrition-hint">
-        A dash means no data.
-        {partial.size > 0 ? ' * Some items have missing estimates, so this total is partial.' : ''}{' '}
-        {ref
-          ? 'The bars compare your log with daily references or the upper end of each range. Sodium is a level to stay below. One day cannot tell you if you have a deficiency.'
-          : 'You can compare these totals with adult reference values in your nutrition profile.'}
-      </p>
-    </section>
-  )
-}
 function Meals({ day, result }: { day: string; result: Result }) {
   const { data, open, today, update, toast } = useApp()
   const earlier = diary(data.diet, offset(day, -1))
@@ -197,11 +94,16 @@ function Meals({ day, result }: { day: string; result: Result }) {
     const copies = earlier.items
       .filter((i) => i.entry.meal === meal)
       .map(({ entry }) => ({ ...entry, day, id: newId() }))
+    if (data.diet.entries.length + copies.length > 90000) {
+      toast('There is no room for the whole meal. No changes made.')
+      return
+    }
+    const ids = new Set(copies.map((c) => c.id))
     update((d) => ({ ...d, diet: { ...d.diet, entries: [...d.diet.entries, ...copies] } }))
     toast(meal + ' copied', () =>
       update((d) => ({
         ...d,
-        diet: { ...d.diet, entries: d.diet.entries.filter((t) => !copies.some((c) => c.id === t.id)) },
+        diet: { ...d.diet, entries: d.diet.entries.filter((t) => !ids.has(t.id)) },
       })),
     )
   }
@@ -223,7 +125,12 @@ function Meals({ day, result }: { day: string; result: Result }) {
               </IconButton>
             </div>
             {entries.map(({ entry, food, nut }) => (
-              <button key={entry.id} className="list-line" onClick={() => open({ kind: 'food', entry })}>
+              <button
+                key={entry.id}
+                className="list-line db-meal-line"
+                onClick={() => open({ kind: 'food', entry })}
+              >
+                <FoodArt food={food} />
                 <span>
                   <strong>{food.name}</strong>
                   <small>{servingLabel(entry, food)}</small>
@@ -265,8 +172,13 @@ export function FoodPage() {
   const { diet } = data
   const result = diary(diet, day)
   const [sources, setSources] = useState(false)
+  const [view, selectView] = useState<(typeof views)[number][0]>('diary')
+  function pick(d: string) {
+    setDay(d === today ? '' : d)
+    selectView('diary')
+  }
   return (
-    <div className="page nutrition">
+    <div className="page nutrition db-food-page">
       <header className="page-head">
         <div>
           <h1>Food diary</h1>
@@ -281,39 +193,51 @@ export function FoodPage() {
         <DateSwitch value={day} onChange={(d) => setDay(d === today ? '' : d)} />
         <LinkButton onClick={() => navigate('health')}>Health</LinkButton>
       </div>
-      <div className="page-grid">
-        <div className="stack">
-          <Energy result={result} profile={diet.profile} />
-          <MealPlanCard day={day} />
-          <Meals day={day} result={result} />
-          <RecipesCard />
-        </div>
-        <div className="stack">
-          <NutrientList result={result} profile={diet.profile} />
-          <WaterGoalCard day={day} />
-          <GroceryListCard days={weekDays(day)} />
-          <FavouritesCard day={day} />
-          <section className="card info-card">
-            <CardTitle icon={BookOpen} tone="purple" title="About the numbers" />
-            <p className="subtle">
-              Use the weight and preparation that match your meal. Oils, salt and brands can change the
-              values. You can also enter the numbers from your own label.
-            </p>
-            <button className="fine-toggle" aria-expanded={sources} onClick={() => setSources(!sources)}>
-              How are these estimates made?
-            </button>
-            {sources && (
-              <p className="fine-note">
-                The offline library uses USDA FoodData Central, SR Legacy, April 2018. Look up a food by its
-                FDC number or name. Values per 100 g are scaled to your portion before rounding. Our recipe
-                examples add up the listed ingredients only. Daily references use US and Canadian dietary
-                guidance, including the 2023 energy equations. Needs vary, especially with medical conditions,
-                pregnancy or breastfeeding.
-              </p>
-            )}
-          </section>
-        </div>
+      <div className="db-diary-views">
+        <Segments label="Food diary view" values={views} value={view} onChange={selectView} />
       </div>
+      {view === 'plan' ? (
+        <div className="page-grid">
+          <div className="stack">
+            <MealPlanCard day={day} />
+            <RecipesCard />
+          </div>
+          <GroceryListCard days={weekDays(day)} />
+        </div>
+      ) : view === 'report' ? (
+        <FoodReport day={day} pick={pick} />
+      ) : (
+        <div className="page-grid">
+          <div className="stack">
+            <Energy day={day} result={result} profile={diet.profile} />
+            <Meals day={day} result={result} />
+            <FavouritesCard day={day} />
+          </div>
+          <div className="stack">
+            <WaterGoalCard day={day} />
+            <NutrientList result={result} profile={diet.profile} />
+            <section className="card info-card">
+              <CardTitle icon={BookOpen} tone="purple" title="About the numbers" />
+              <p className="subtle">
+                Use the weight and preparation that match your meal. Oils, salt and brands can change the
+                values. You can also enter the numbers from your own label.
+              </p>
+              <button className="fine-toggle" aria-expanded={sources} onClick={() => setSources(!sources)}>
+                How are these estimates made?
+              </button>
+              {sources && (
+                <p className="fine-note">
+                  The offline library uses USDA FoodData Central, SR Legacy, April 2018. Look up a food by its
+                  FDC number or name. Values per 100 g are scaled to your portion before rounding. Our recipe
+                  examples add up the listed ingredients only. Daily references use US and Canadian dietary
+                  guidance, including the 2023 energy equations. Needs vary, especially with medical
+                  conditions, pregnancy or breastfeeding.
+                </p>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -343,7 +267,13 @@ export function FoodSheet(props: FoodPanel) {
   const [catalog, load] = useState<Food[]>([])
   const [fetchError, setError] = useState(false)
   const [custom, setCustom] = useState(false)
-  const [count, setCount] = useState(22)
+  const [group, changeGroup] = useState<FoodGroup | ''>('')
+  const [state, changeState] = useState<Preparation | ''>('')
+  const [page, setPage] = useState(0)
+  const [expanded, expand] = useState(false)
+  const results = useRef<HTMLDivElement>(null)
+  const committed = useRef(false)
+  const [error, warn] = useState('')
   const [init] = useState(() =>
     entry?.portion === undefined ? 1 : precision(entry.grams / current!.portions[entry.portion][1], 4),
   )
@@ -365,15 +295,37 @@ export function FoodSheet(props: FoodPanel) {
       alive = false
     }
   }, [request])
-  const matches = useMemo(() => searchFoods(query, diet, catalog, filter), [query, diet, catalog, filter])
+  const collection = useMemo(() => searchFoods(query, diet, catalog, filter), [query, diet, catalog, filter])
+  const matches = useMemo(() => filterFoods(collection, group, state), [collection, group, state])
+  const pages = Math.ceil(matches.length / thumbPageSize)
+  const visible = Math.max(0, Math.min(pages - 1, page))
+  const from = visible * thumbPageSize
+  function showPage(n = 0, focus = false) {
+    setPage(n)
+    if (results.current) {
+      results.current.scrollTop = 0
+      if (focus) results.current.focus()
+    }
+  }
+  function resetFilters() {
+    setFilter('all')
+    changeGroup('')
+    changeState('')
+    showPage()
+  }
   function select(food: Food) {
     const useGrams = props.grams || !food.portions.length
+    warn('')
     choose(food)
     setAmount(String(props.qty || (useGrams ? 100 : 1)))
     setUnit(useGrams ? -1 : 0)
     showMore(false)
   }
   function toggle(food: Food) {
+    if (!canStoreFood(diet, food)) {
+      warn('There is no space for another saved food. Existing entries are unchanged.')
+      return
+    }
     update((d) => {
       const saved = rememberFood(d.diet, food)
       const favorites = saved.favorites.includes(food.code)
@@ -410,7 +362,7 @@ export function FoodSheet(props: FoodPanel) {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value)
-                setCount(22)
+                showPage()
               }}
             />
           </div>
@@ -420,20 +372,103 @@ export function FoodSheet(props: FoodPanel) {
             value={filter}
             onChange={(f) => {
               setFilter(f)
-              setCount(22)
+              showPage()
             }}
           />
+          <div className="db-food-filters" role="group" aria-label="Food type">
+            {(
+              [
+                ['', 'All types'],
+                ['recipes', 'Recipes'],
+                ['fruit', 'Fruit'],
+                ['beans', 'Pulses'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={group === value && (!state || !!value)}
+                onClick={() => {
+                  changeGroup(value)
+                  if (!value) changeState('')
+                  showPage()
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="spread food-add">
-            <p className="hint">
-              {query || filter !== 'all'
-                ? matches.length + ' result' + (matches.length === 1 ? '' : 's')
-                : 'Popular foods & recipes'}
-            </p>
-            <LinkButton arrow={false} onClick={() => setCustom(true)}>
-              <Plus size={15} />
-              Custom food
+            <button
+              type="button"
+              className="db-filter-toggle"
+              onClick={() => expand(!expanded)}
+              aria-expanded={expanded}
+            >
+              <Settings2 size={16} />
+              Filters{group || state ? ' (' + (Number(!!group) + Number(!!state)) + ')' : ''}
+            </button>
+            <LinkButton
+              arrow={false}
+              onClick={() => {
+                warn('')
+                setDraft(undefined)
+                setCustom(true)
+              }}
+            >
+              <Plus size={15} /> Custom food
             </LinkButton>
           </div>
+          {expanded && (
+            <div className="columns db-food-refine">
+              <label>
+                Category
+                <select
+                  value={group}
+                  onChange={(e) => {
+                    changeGroup(e.target.value as FoodGroup | '')
+                    showPage()
+                  }}
+                >
+                  <option value="">All categories</option>
+                  {Object.entries(foodGroups).map(([id, title]) => (
+                    <option key={id} value={id}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Preparation
+                <select
+                  value={state}
+                  onChange={(e) => {
+                    changeState(e.target.value as Preparation | '')
+                    showPage()
+                  }}
+                >
+                  <option value="">Any preparation</option>
+                  {preparations.map((value) => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          <div className="spread db-match-count">
+            <span role="status">
+              {query || group || state || filter !== 'all'
+                ? matches.length + ' result' + (matches.length === 1 ? '' : 's')
+                : 'Popular foods & recipes'}
+              {state ? ' · ' + state : ''}
+            </span>
+            {(group || state || filter !== 'all') && (
+              <button type="button" onClick={resetFilters}>
+                Reset filters
+              </button>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
           {fetchError && (
             <p className="hint">
               Only saved and common foods are available.{' '}
@@ -448,32 +483,22 @@ export function FoodSheet(props: FoodPanel) {
               </button>
             </p>
           )}
-          <div className="search-results">
-            {matches.slice(0, count).map((food) => {
-              const fav = diet.favorites.includes(food.code)
-              const [unit, grams] = food.portions[0] || ['', 100]
-              return (
-                <div className="food-hit" key={food.code}>
-                  <button className="list-line" onClick={() => select(food)}>
-                    <span>
-                      <strong>{food.name}</strong>
-                      <small>
-                        {unit ? unit + ' · ' : ''}
-                        {grams} g{food.recipe ? ' · Recipe' : ''}
-                      </small>
-                    </span>
-                    <strong>{labelNut(scale(food.nut, grams), 'kcal')}</strong>
-                  </button>
-                  <IconButton
-                    label={(fav ? 'Remove from favourites, ' : 'Favourite ') + food.name}
-                    aria-pressed={fav}
-                    onClick={() => toggle(food)}
-                  >
-                    <Heart size={18} fill={fav ? 'currentColor' : 'none'} />
-                  </IconButton>
-                </div>
-              )
-            })}
+          <div
+            className="search-results db-search-results"
+            tabIndex={0}
+            role="region"
+            aria-label="Food results"
+            ref={results}
+          >
+            {matches.slice(from, from + thumbPageSize).map((food) => (
+              <FoodTile
+                key={food.code}
+                food={food}
+                favourite={diet.favorites.includes(food.code)}
+                toggle={() => toggle(food)}
+                select={() => select(food)}
+              />
+            ))}
             {!matches.length && (
               <Empty
                 icon={Search}
@@ -489,25 +514,51 @@ export function FoodSheet(props: FoodPanel) {
                 }
               />
             )}
-            {matches.length > count && (
-              <Button tone="soft" onClick={() => setCount(count + 30)}>
-                Show more foods
-              </Button>
+            {pages > 1 && (
+              <div className="db-food-pager">
+                <Button tone="soft" disabled={!visible} onClick={() => showPage(visible - 1, true)}>
+                  Previous
+                </Button>
+                <span>
+                  {visible + 1} / {pages}
+                </span>
+                <Button
+                  tone="soft"
+                  disabled={visible + 1 >= pages}
+                  onClick={() => showPage(visible + 1, true)}
+                >
+                  Next
+                </Button>
+              </div>
             )}
           </div>
           <p className="hint">
             USDA FoodData Central · SR Legacy ·{' '}
-            {catalog.length ? '7,448 foods available offline' : 'Loading full library…'}
+            {catalog.length
+              ? '7,448 foods available offline'
+              : fetchError
+                ? 'Full list unavailable'
+                : 'Loading full library…'}
+            <br />
+            {catalog.length ? 'Plus 20 example dishes. ' : ''}Pictures illustrate foods. Use the name and
+            weight to check your portion.
           </p>
         </div>
       </Sheet>
     )
-  const grams = precision(Number(amount) * (unit === -1 ? 1 : current.portions[unit][1]), 4)
-  const valid = grams >= 0.001 && grams <= 10000 && !!day && day <= today
+  const unchanged =
+    entry &&
+    entry.code === current.code &&
+    unit === (entry.portion ?? -1) &&
+    Number(amount) === (entry.portion === undefined ? entry.grams : init)
+  const grams = unchanged
+    ? entry.grams
+    : precision(Number(amount) * (unit === -1 ? 1 : current.portions[unit][1]), 4)
+  const valid = grams >= 0.001 && grams <= 10000 && Number(amount) > 0 && validFoodDay(day) && day <= today
   const nutrition = scale(current.nut, valid ? grams : 0)
   const fav = diet.favorites.includes(current.code)
   function save(food: Food) {
-    if (!valid) return
+    if (!valid || committed.current) return
     const item = {
       id: entry?.id || newId(),
       day,
@@ -516,17 +567,24 @@ export function FoodSheet(props: FoodPanel) {
       grams,
       portion: unit < 0 ? undefined : unit,
     }
-    update((d) => ({ ...d, diet: logFood(d.diet, food, item) }))
+    if (!canSaveMeal(diet, food, item, today, !!entry)) {
+      warn('Check the date, portion and journal capacity. Your existing entries are unchanged.')
+      return
+    }
+    committed.current = true
+    update((d) => ({ ...d, diet: putMeal(d.diet, food, item, today, entry) }))
     close()
-    toast(entry ? 'Food updated' : meal + ' logged')
+    toast(entry ? 'Food updated' : meal + ' logged', () =>
+      update((d) => ({ ...d, diet: undoMeal(d.diet, item, entry) })),
+    )
   }
   const erase = () => {
-    if (!entry) return
+    if (!entry || committed.current) return
+    committed.current = true
+    const position = diet.entries.findIndex((e) => e.id === entry.id)
     update((d) => ({ ...d, diet: { ...d.diet, entries: d.diet.entries.filter((e) => e.id !== entry.id) } }))
     close()
-    toast('Food removed', () =>
-      update((d) => ({ ...d, diet: { ...d.diet, entries: [...d.diet.entries, entry] } })),
-    )
+    toast('Food removed', () => update((d) => ({ ...d, diet: restoreMeal(d.diet, entry, position) })))
   }
   return (
     <Sheet key="detail" title={entry ? 'Edit food' : 'Log food'} onBack={() => choose(undefined)}>
@@ -537,18 +595,11 @@ export function FoodSheet(props: FoodPanel) {
           save(current)
         }}
       >
-        <div className="spread">
+        <div className="db-food-heading">
+          <FoodPlate foods={[current]} priority decorative />
           <div>
             <h3>{current.name}</h3>
-            <p className="hint">
-              {current.group === -2
-                ? current.recipe
-                  ? 'Your recipe'
-                  : 'From your label'
-                : current.recipe
-                  ? 'Example recipe'
-                  : 'USDA · FDC ' + current.code}
-            </p>
+            <p className="hint">{foodSource(current)}</p>
           </div>
           <IconButton
             label={fav ? 'Remove from favourites' : 'Add to favourites'}
@@ -560,7 +611,7 @@ export function FoodSheet(props: FoodPanel) {
         </div>
         {current.recipe && (
           <p className="hint">
-            {current.group === -2 ? 'Ingredients' : 'Per portion'} · {current.recipe}
+            {current.group === -1 ? 'Per portion' : 'Ingredients'} · {current.recipe}
           </p>
         )}
         <div className="columns">
@@ -605,7 +656,7 @@ export function FoodSheet(props: FoodPanel) {
               onChange={(e) => {
                 const v = Number(e.target.value)
                 setUnit(v)
-                setAmount(String(v === -1 ? precision(grams || 100, 2) : 1))
+                setAmount(String(v === -1 ? grams || 100 : 1))
               }}
             >
               {current.portions.map(([label, g], i) => (
@@ -617,12 +668,29 @@ export function FoodSheet(props: FoodPanel) {
             </select>
           </label>
         </div>
+        <div className="db-quantity" role="group" aria-label={unit === -1 ? 'Quick grams' : 'Quick quantity'}>
+          {(unit === -1 ? [25, 50, 100, 150, 200] : [0.25, 0.5, 1, 1.5, 2]).map((q) => (
+            <button
+              key={q}
+              type="button"
+              aria-pressed={Number(amount) === q}
+              onClick={() => setAmount(String(q))}
+            >
+              {q}
+              {unit === -1 ? ' g' : '×'}
+            </button>
+          ))}
+        </div>
         {valid ? (
           <div className="nutrition-box">
             <div className="spread">
-              <span>{precision(grams, 2)} g total</span>
+              <span>{precision(grams, 4)} g total</span>
               <strong>{labelNut(nutrition, 'kcal')}</strong>
             </div>
+            <p className="hint">
+              {precision(kiloJoules(nutrition.kcal), 1).toLocaleString('en-IN')} kJ · estimated from{' '}
+              {labelNut(current.nut, 'kcal')} per 100 g
+            </p>
             <MiniNutrients nut={nutrition} />
             <button
               type="button"
@@ -634,13 +702,16 @@ export function FoodSheet(props: FoodPanel) {
             </button>
             {more && (
               <div className="nutrition-list">
-                {keys.slice(4).map((k) => (
+                {keys.map((k) => (
                   <div className="spread" key={k}>
                     <span>{nutrients[k][0]}</span>
-                    <span>{labelNut(nutrition, k)}</span>
+                    <span>{detailedAmount(nutrition, k)}</span>
                   </div>
                 ))}
-                <span className="hint">A dash means no data for this item.</span>
+                <span className="hint">
+                  Unknown values were missing from the source. The illustration has no effect on these
+                  estimates.
+                </span>
               </div>
             )}
           </div>
@@ -649,6 +720,7 @@ export function FoodSheet(props: FoodPanel) {
             Choose a date through today and a portion up to 10,000 g.
           </p>
         )}
+        {error && <p role="alert">{error}</p>}
         {draft === current && (
           <LinkButton arrow={false} onClick={() => setCustom(true)}>
             Edit label before saving
@@ -695,17 +767,18 @@ function CustomFood({
     const perPortion: Nutrition = { kcal: Number(values.kcal) }
     for (const k of keys) if (values[k]) perPortion[k] = Number(values[k])
     const per = scale(perPortion, 10000 / grams)
-    if (per.kcal > 10000 || Object.values(per).some((v) => v > 1000000) || !foodName.trim()) {
-      show('Check the name, serving size and label values.')
-      return
-    }
-    select({
+    const food: Food = {
       name: foodName.trim(),
       nut: per,
       group: -2,
       code: 'mine-' + newId(),
       portions: [['1 serving', grams]],
-    })
+    }
+    if (!values.kcal?.trim() || !validFood(food)) {
+      show('Check the name, serving weight and label numbers. Leave missing nutrients empty.')
+      return
+    }
+    select(food)
   }
   return (
     <Sheet title="Custom food" onBack={back}>
@@ -791,7 +864,10 @@ export function NutritionProfileSheet() {
   function setProfile(profile?: NutritionProfile) {
     update((d) => ({ ...d, diet: { ...d.diet, profile } }))
     close()
-    toast(profile ? 'Nutrition profile saved' : 'Nutrition profile removed')
+    const before = data.diet.profile
+    toast(profile ? 'Nutrition profile saved' : 'Nutrition profile removed', () =>
+      update((d) => ({ ...d, diet: { ...d.diet, profile: before } })),
+    )
   }
   const child = !!age && Number(age) < 19
   return (
@@ -885,6 +961,17 @@ export function NutritionProfileSheet() {
                 <p className="hint">
                   Protein reference of {labelNut(value, 'protein')} per day. Individual needs vary.
                 </p>
+                {adultBmi(newProfile.age, newProfile.height, newProfile.weight) !== undefined && (
+                  <details className="db-education">
+                    <summary>About body mass index</summary>
+                    <p>
+                      Using your entries, BMI is{' '}
+                      {adultBmi(newProfile.age, newProfile.height, newProfile.weight)} kg/m². This adult
+                      screening measure cannot describe muscle, body composition or your overall health. No
+                      targets depend on this value.
+                    </p>
+                  </details>
+                )}
               </div>
             )}
           </>
@@ -924,6 +1011,7 @@ export function RecipeSheet({ day, meal }: { day: string; meal: Meal }) {
     if (!name.trim()) return err('Give this recipe a name.')
     try {
       const recipe = composeFood(include, 'recipe-' + newId(), name, Number(servings))
+      if (!canStoreFood(data.diet, recipe)) return err('Check ingredient totals and journal capacity.')
       update((d) => ({ ...d, diet: rememberFood(d.diet, recipe) }))
       close()
       toast('Recipe saved in Mine')
@@ -954,6 +1042,12 @@ export function RecipeSheet({ day, meal }: { day: string; meal: Meal }) {
             placeholder="My regular breakfast"
           />
         </label>
+        <div className="db-food-heading">
+          <FoodPlate foods={include.map((i) => i.food)} />
+          <strong>
+            {include.length} selected · {labelNut(totals, 'kcal')} in all
+          </strong>
+        </div>
         <fieldset className="recipe-options">
           <legend>Ingredients</legend>
           {entries.map(({ entry: e, food, nut }) => (
