@@ -13,11 +13,22 @@ export type Inline =
   | { kind: 'link'; text: string; href: string; link: LinkKind; exists?: boolean }
 
 export type Align = 'none' | 'left' | 'center' | 'right'
+/** A checklist line. `taskId` links it to a real Plan task via a trailing ` ^t-<id>`. */
+export type TaskItem = { text: string; done: boolean; line: number; taskId?: string }
+
+// A block id at the end of a checklist line, e.g. `- [ ] Buy milk ^t-3f9a1c0b2d4e`.
+const TASK_SUFFIX = /\s\^t-([a-z0-9]{6,40})\s*$/
+/** Splits a checklist line's text into the visible words and the linked task id. */
+export function taskSuffix(text: string): { text: string; taskId?: string } {
+  const m = TASK_SUFFIX.exec(text)
+  if (!m) return { text: text.trim() }
+  return { text: text.slice(0, m.index).trim(), taskId: m[1] }
+}
 export type Block =
   | { type: 'heading'; level: 1 | 2 | 3 | 4; text: string }
   | { type: 'paragraph'; text: string }
   | { type: 'list'; ordered: boolean; items: string[] }
-  | { type: 'tasks'; items: { text: string; done: boolean }[] }
+  | { type: 'tasks'; items: TaskItem[] }
   | { type: 'code'; lang: string; text: string }
   | { type: 'quote'; callout: string; text: string }
   | { type: 'table'; head: string[]; aligns: Align[]; rows: string[][] }
@@ -248,11 +259,12 @@ export function parseNote(markdown: string): Block[] {
     }
     // A task list, then a bullet or ordered list.
     if (/^\s*[-*+]\s+\[[ xX]\]\s+/.test(line)) {
-      const items: { text: string; done: boolean }[] = []
+      const items: TaskItem[] = []
       while (i < lines.length) {
         const m = /^\s*[-*+]\s+\[([ xX])\]\s+(.*)$/.exec(lines[i])
         if (!m) break
-        items.push({ text: m[2].trim(), done: m[1].toLowerCase() === 'x' })
+        const parts = taskSuffix(m[2])
+        items.push({ text: parts.text, done: m[1].toLowerCase() === 'x', line: i, ...(parts.taskId ? { taskId: parts.taskId } : {}) })
         i++
       }
       out.push({ type: 'tasks', items })
@@ -348,4 +360,26 @@ export function uniqueTitle(wanted: string, taken: string[]) {
     if (!taken.includes(next)) return next
   }
   return base
+}
+
+/** Sets the checkbox on one checklist line of a note body, leaving every other line as it was. */
+export function setNoteTaskDone(body: string, line: number, done: boolean): string {
+  const lines = body.replace(/\r\n?/g, '\n').split('\n')
+  const m = /^(\s*[-*+]\s+)\[([ xX])\](\s+.*)$/.exec(lines[line] ?? '')
+  if (!m) return body
+  lines[line] = `${m[1]}[${done ? 'x' : ' '}]${m[3]}`
+  return lines.join('\n')
+}
+
+/**
+ * Links one checklist line to a Plan task by appending its block id. A line
+ * that already has an id, or is not a checklist line, is returned unchanged.
+ */
+export function linkNoteTask(body: string, line: number, taskId: string): string {
+  if (!/^[a-z0-9]{6,40}$/.test(taskId)) return body
+  const lines = body.replace(/\r\n?/g, '\n').split('\n')
+  const current = lines[line]
+  if (current === undefined || !/^\s*[-*+]\s+\[[ xX]\]\s+/.test(current) || TASK_SUFFIX.test(current)) return body
+  lines[line] = `${current.replace(/\s+$/, '')} ^t-${taskId}`
+  return lines.join('\n')
 }

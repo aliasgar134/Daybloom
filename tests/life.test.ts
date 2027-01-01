@@ -24,7 +24,7 @@ import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
 import { createSeries } from '../src/lib/repetition.ts'
 import { expandIcs, exportIcs, MAX_ICS_CHARS, MAX_ICS_EVENTS, MAX_ICS_OCCURRENCES, nthWeekday, parseIcs, parseIcsDate } from '../src/lib/ics.ts'
 import { applyIcsImport, PLACEHOLDER_NOTE, planIcsImport, stableId } from '../src/lib/icsImport.ts'
-import { backlinkIndex, noteTitleLinks, outlineOf, parseInline, parseNote, parseTable, plainText, safeHref, splitCells, uniqueTitle } from '../src/lib/noteHtml.ts'
+import { backlinkIndex, linkNoteTask, noteTitleLinks, outlineOf, parseInline, parseNote, parseTable, plainText, safeHref, setNoteTaskDone, splitCells, uniqueTitle } from '../src/lib/noteHtml.ts'
 import { makeTask, type Task } from '../src/lib/model.ts'
 import * as validators from '../src/lib/life.ts'
 import { catalog } from './helpers.ts'
@@ -1255,6 +1255,33 @@ test('note links accept only http, https and mailto, whatever the casing or spac
   assert.ok(parseInline('[click](javascript:alert(1))').map((n) => ('text' in n ? n.text : '')).join('').includes('click'))
 })
 
+test('note checklist lines link to Plan tasks by block id, and ticking one syncs the note text', () => {
+  const body = ['# Errands', '- [ ] Buy milk ^t-3f9a1c0b2d4e', '- [x] Post letter', '- [ ] Call the bank ^t-9', '- [ ] Book train'].join('\n')
+  const blocks = parseNote(body)
+  const tasks = blocks.find((b) => b.type === 'tasks')!
+  assert.equal(tasks.type === 'tasks' && tasks.items[0].taskId, '3f9a1c0b2d4e', 'the block id is read')
+  assert.equal(tasks.type === 'tasks' && tasks.items[0].text, 'Buy milk', 'the id is not shown as text')
+  assert.equal(tasks.type === 'tasks' && tasks.items[2].taskId, undefined, 'an id too short to be valid is plain text')
+  assert.equal(tasks.type === 'tasks' && tasks.items[1].line, 2, 'items remember their source line')
+  // Ticking a line changes only that line.
+  const ticked = setNoteTaskDone(body, 1, true)
+  assert.equal(ticked.split('\n')[1], '- [x] Buy milk ^t-3f9a1c0b2d4e')
+  assert.equal(ticked.split('\n')[2], body.split('\n')[2])
+  assert.equal(setNoteTaskDone(ticked, 1, false).split('\n')[1], '- [ ] Buy milk ^t-3f9a1c0b2d4e')
+  assert.equal(setNoteTaskDone(body, 0, true), body, 'a heading is not a checklist line and is left alone')
+  // Linking appends one id, once, to a checklist line only.
+  const linked = linkNoteTask(body, 4, 'abc123def456')
+  assert.equal(linked.split('\n')[4], '- [ ] Book train ^t-abc123def456')
+  assert.equal(linkNoteTask(linked, 4, 'zzz999yyy888'), linked, 'an already linked line keeps its id')
+  assert.equal(linkNoteTask(body, 0, 'abc123def456'), body)
+  assert.equal(linkNoteTask(body, 4, 'bad id with spaces'), body, 'an id outside the safe alphabet is refused')
+  // Injection-looking text stays text.
+  const hostile = '- [ ] <img src=x onerror=alert(1)> ^t-abc123def456'
+  const item = parseNote(hostile)[0]
+  assert.equal(item.type === 'tasks' && item.items[0].text, '<img src=x onerror=alert(1)>')
+  assert.equal(item.type === 'tasks' && item.items[0].taskId, 'abc123def456')
+})
+
 test('very long and pathological notes parse in bounded time', () => {
   const para = 'A line with **bold**, *em*, ==mark==, {{gap}}, `code` and [[Link]].\n'
   const big = Array.from({ length: 4000 }, (_, i) => (i % 50 === 0 ? `## Section ${i}` : para)).join('')
@@ -1315,10 +1342,13 @@ test('parseNote reads headings, lists, tasks, fences, callouts and tables', () =
   assert.equal(heading.level, 1)
   assert.equal(heading.text, 'Physics')
   const tasks = blocks[4] as { type: 'tasks'; items: { text: string; done: boolean }[] }
-  assert.deepEqual(tasks.items, [
+  assert.deepEqual(
+    tasks.items.map((i) => ({ text: i.text, done: i.done })),
+    [
     { text: 'done thing', done: true },
     { text: 'open thing', done: false },
-  ])
+    ],
+  )
   const quote = blocks[5] as { type: 'quote'; callout: string; text: string }
   assert.equal(quote.callout, 'tip')
   assert.equal(quote.text, 'Remember\n[[Ohm law]] covers this')

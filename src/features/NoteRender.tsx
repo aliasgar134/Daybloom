@@ -1,23 +1,36 @@
 import { useMemo } from 'react'
 import { parseInline, parseNote, type Block, type Inline } from '../lib/noteHtml.ts'
 
+/**
+ * Two-way link between a note's checklist and the Plan. `state` is the live
+ * task (undefined when the linked task no longer exists); `toggle` flips it;
+ * `link` creates a Plan task for an unlinked line.
+ */
+export type TaskBridge = {
+  state: (taskId: string) => boolean | undefined
+  toggle: (line: number, done: boolean, taskId?: string) => void
+  link?: (line: number) => void
+}
+
 // Renders a note body without any innerHTML: every node the parser produces
 // becomes an ordinary React element, so a note can never inject markup.
 export function NoteBody({
   body,
   titles,
   onOpen,
+  tasks,
 }: {
   body: string
   titles: string[]
   onOpen: (title: string) => void
+  tasks?: TaskBridge
 }) {
   const blocks = useMemo(() => parseNote(body), [body])
   if (!blocks.length) return <p className="hint small">This note is empty.</p>
   return (
     <div className="note-render">
       {blocks.map((block, i) => (
-        <BlockView key={i} block={block} titles={titles} onOpen={onOpen} />
+        <BlockView key={i} block={block} titles={titles} onOpen={onOpen} tasks={tasks} />
       ))}
     </div>
   )
@@ -73,7 +86,17 @@ function InlineView({ part, onOpen }: { part: Inline; onOpen: (t: string) => voi
   }
 }
 
-function BlockView({ block, titles, onOpen }: { block: Block; titles: string[]; onOpen: (t: string) => void }) {
+function BlockView({
+  block,
+  titles,
+  onOpen,
+  tasks,
+}: {
+  block: Block
+  titles: string[]
+  onOpen: (t: string) => void
+  tasks?: TaskBridge
+}) {
   switch (block.type) {
     case 'heading': {
       const size = block.level
@@ -110,12 +133,37 @@ function BlockView({ block, titles, onOpen }: { block: Block; titles: string[]; 
     case 'tasks':
       return (
         <ul className="md-tasks">
-          {block.items.map((item, i) => (
-            <li key={i}>
-              <span aria-hidden>{item.done ? '☑' : '☐'}</span>{' '}
-              <InlineRun text={item.text} titles={titles} onOpen={onOpen} />
-            </li>
-          ))}
+          {block.items.map((item, i) => {
+            // A linked line shows the Plan task's state, which is the source of truth.
+            const live = item.taskId && tasks ? tasks.state(item.taskId) : undefined
+            const done = live ?? item.done
+            const missing = item.taskId !== undefined && live === undefined
+            return (
+              <li key={i} className={missing ? 'task-missing' : undefined} data-linked={item.taskId ? 'true' : undefined}>
+                {tasks && (item.taskId ? !missing : true) ? (
+                  <button
+                    type="button"
+                    className="md-task-check"
+                    role="checkbox"
+                    aria-checked={done}
+                    aria-label={`${done ? 'Mark not done' : 'Mark done'}: ${item.text}`}
+                    onClick={() => tasks.toggle(item.line, !done, item.taskId)}
+                  >
+                    {done ? '☑' : '☐'}
+                  </button>
+                ) : (
+                  <span aria-hidden>{missing ? '–' : done ? '☑' : '☐'}</span>
+                )}{' '}
+                <InlineRun text={item.text} titles={titles} onOpen={onOpen} />
+                {missing && <small className="subtle"> · task removed from Plan</small>}
+                {tasks?.link && !item.taskId && (
+                  <button type="button" className="link small md-task-add" onClick={() => tasks.link!(item.line)}>
+                    Add to Plan
+                  </button>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )
     case 'code':

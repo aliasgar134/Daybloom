@@ -161,7 +161,7 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
           <div>
             <dt>Spent</dt>
             <dd>
-              {spent.entries > 0 ? money(spent.total, data.ledger.currency) : '—'}
+              {spent.entries > 0 ? money(Math.round(spent.total * 100), data.ledger.currency) : '—'}
               <small className="subtle"> {spent.entries > 0 ? `${spent.entries} entered` : 'none entered'}</small>
             </dd>
           </div>

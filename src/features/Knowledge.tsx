@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react'
 import { BookOpen, Layers, Plus, Save, Search, Sparkles, Tag, Trash2 } from 'lucide-react'
 import { Button, IconButton } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { newId } from '../lib/model.ts'
+import { makeTask, newId } from '../lib/model.ts'
+import { toggleDone } from '../lib/taskEngine.ts'
 import { localDate, offset, formatDate } from '../lib/dates.ts'
 import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
 import { CanvasBoardPanel } from './Canvas.tsx'
-import { NoteBody } from './NoteRender.tsx'
-import { backlinkIndex, noteTitleLinks, outlineOf, uniqueTitle } from '../lib/noteHtml.ts'
+import { NoteBody, type TaskBridge } from './NoteRender.tsx'
+import { backlinkIndex, linkNoteTask, noteTitleLinks, outlineOf, setNoteTaskDone, taskSuffix, uniqueTitle } from '../lib/noteHtml.ts'
 
 export function noteExcerpt(note: Note, n = 90) {
   return note.body.replace(/\s+/g, ' ').slice(0, n)
@@ -380,6 +381,45 @@ function NoteEditor({
 }) {
   const [tagText, setTagText] = useState(note.tags.join(', '))
   const [mode, setMode] = useState<'write' | 'preview'>('write')
+  const { data, update, sample, toast, today } = useApp()
+  // Checklist lines in this note are linked to Plan tasks: the task is the
+  // source of truth, and ticking the line updates both the task and the note.
+  const taskBridge: TaskBridge = {
+    state: (id) => data.tasks.find((t) => t.id === id)?.done,
+    toggle: (line, done, taskId) => {
+      if (sample) return toast('Sample space is read-only. Switch to My journal.')
+      update((d) => ({
+        ...d,
+        tasks: taskId ? d.tasks.map((t) => (t.id === taskId && t.done !== done ? toggleDone(t) : t)) : d.tasks,
+        life: d.life
+          ? {
+              ...d.life,
+              notes: d.life.notes.map((n) => (n.id === note.id ? { ...n, body: setNoteTaskDone(n.body, line, done) } : n)),
+            }
+          : d.life,
+      }))
+      onChange({ ...note, body: setNoteTaskDone(note.body, line, done) })
+    },
+    link: (line) => {
+      if (sample) return toast('Sample space is read-only. Switch to My journal.')
+      const raw = note.body.replace(/\r\n?/g, '\n').split('\n')[line] ?? ''
+      const title = taskSuffix(raw.replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, '')).text || 'Untitled task'
+      const id = newId()
+      const task = makeTask({ id, title, category: 'Personal', notes: `From note “${note.title || 'Untitled note'}”` }, today)
+      update((d) => ({
+        ...d,
+        tasks: [...d.tasks, task],
+        life: d.life
+          ? {
+              ...d.life,
+              notes: d.life.notes.map((n) => (n.id === note.id ? { ...n, body: linkNoteTask(n.body, line, id) } : n)),
+            }
+          : d.life,
+      }))
+      onChange({ ...note, body: linkNoteTask(note.body, line, id) })
+      toast('Added to Plan')
+    },
+  }
   const links = noteTitleLinks(note.body)
   const headings = useMemo(() => outlineOf(note.body), [note.body])
   const titles = useMemo(() => existing.map((n) => n.title).filter(Boolean), [existing])
@@ -436,7 +476,7 @@ function NoteEditor({
         />
       ) : (
         <div className="note-preview" aria-label="Note preview" role="region">
-          <NoteBody body={note.body} titles={titles} onOpen={(t) => onOpenTitle(t)} />
+          <NoteBody body={note.body} titles={titles} onOpen={(t) => onOpenTitle(t)} tasks={taskBridge} />
         </div>
       )}
       {headings.length > 0 && (
