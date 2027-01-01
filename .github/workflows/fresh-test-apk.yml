@@ -115,6 +115,10 @@ jobs:
       - name: On failure, publish the logs to the run summary
         if: failure()
         run: |
+          # Readable without signing in: one error annotation carrying the log tails.
+          msg="$( { echo 'VERIFY LOG:'; tail -60 ci-out/verification.log 2>/dev/null; echo 'VERIFY CONSOLE:'; tail -20 ci-out/verify-console.txt 2>/dev/null; echo 'BUILD LOG:'; tail -40 build-android.log 2>/dev/null; } )"
+          enc="$(printf '%s' "$msg" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=fresh-test log tail::$enc"
           {
             echo "### Build log tail (scripts/android.sh)"
             echo '```'
