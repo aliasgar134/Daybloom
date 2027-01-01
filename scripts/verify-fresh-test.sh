@@ -73,3 +73,5 @@ APK size (bytes): $size
 APK SHA-256: $sha
 TXT
 say "wrote $out/SHA256SUMS.txt and $out/SOURCE.txt"
+# Also published as a CI notice so the exact artifact hash can be read from the run without a download.
+echo "::notice title=fresh-test APK evidence::source=$source_sha sha256=$sha size_bytes=$size package=$pkg versionCode=$vc versionName=$vn signer=$signer"
