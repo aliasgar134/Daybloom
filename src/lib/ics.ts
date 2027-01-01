@@ -4,25 +4,44 @@
 // line unfolding, VEVENT sub-block skipping, DURATION fallback, RRULE parsing,
 // RECURRENCE-ID moves, the expansion loop with FREQ DAILY/WEEKLY/MONTHLY/YEARLY,
 // INTERVAL, COUNT, UNTIL, BYDAY and BYMONTHDAY, EXDATE filtering and the
-// 200000-iteration guard. Dates are plain `YYYY-MM-DD` strings plus `HH:MM`
-// times here, so nothing depends on a timezone database.
+// iteration guard.
+//
+// Hardening beyond the upstream port:
+// - `TZID=` times are converted with the runtime's IANA database (Intl). A zone
+//   the runtime does not know is reported as a problem, never read as local time.
+// - `+hhmm` offsets are applied. Floating times (no Z, no TZID) are local by
+//   RFC 5545 §3.3.5, and are the only times read as device-local.
+// - A timed event with no DTEND and no DURATION has `durationKnown: false`
+//   instead of an invented length.
+// - Impossible dates (Feb 30, hour 25) are rejected, not rolled over.
+// - Input size, event count and occurrence count are capped.
 import { offset } from './dates.ts'
+
+export const MAX_ICS_CHARS = 2_000_000
+export const MAX_ICS_EVENTS = 2000
+export const MAX_ICS_OCCURRENCES = 5000
 
 export type IcsEvent = {
   uid: string
+  /** True when the file gave a UID. Without one, identity falls back to the title. */
+  hasUid: boolean
   title: string
-  /** First local day and time of the event. */
+  /** First local day and time of the event. Empty when the start could not be read. */
   startDay: string
   startTime: string
   /** Number of calendar days the event covers, at least 1. */
   spanDays: number
-  /** End time on the last day, empty for all-day events. */
+  /** End time on the last day, empty for all-day events or when unknown. */
   endTime: string
+  /** False for a timed event whose end is not given anywhere in the file. */
+  durationKnown: boolean
   allDay: boolean
   location: string
   notes: string
   rrule: Record<string, string>
   exdates: Set<string>
+  /** Readable reasons the event is incomplete, e.g. `time zone "Mars/Base" unknown`. */
+  problems: string[]
 }
 
 export type IcsOccurrence = IcsEvent & { day: string; time: string; key: string }
@@ -36,46 +55,122 @@ function escapeText(v: string) {
   return v.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;')
 }
 const two = (n: number) => String(n).padStart(2, '0')
+const pad = (n: number) => String(n).padStart(2, '0')
 
-export type IcsStamp = { day: string; time: string; allDay: boolean }
-/** Parses `20270101`, `20270101T093000`, `20270101T093000Z` and date-only forms. */
-export function parseIcsDate(raw: string): IcsStamp | null {
-  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(raw.trim())
+export type IcsStamp = {
+  day: string
+  time: string
+  allDay: boolean
+  /** Set when the stamp names a zone the runtime cannot resolve. */
+  unresolved?: string
+}
+
+/** Whether the runtime has this IANA zone name. */
+export function knownZone(tz: string): boolean {
+  if (!tz || tz.length > 64) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The zone's offset from UTC at an instant, in milliseconds. */
+function zoneOffsetMs(utcMs: number, tz: string): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: tz,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(utcMs))
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value)
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'))
+  return asUtc - Math.floor(utcMs / 1000) * 1000
+}
+
+/** Converts a wall-clock time in a named zone to a UTC instant (two passes across DST). */
+function zonedWallToUtc(wall: number, tz: string): number {
+  const first = wall - zoneOffsetMs(wall, tz)
+  return wall - zoneOffsetMs(first, tz)
+}
+
+function validDate(y: number, mo: number, d: number) {
+  if (mo < 1 || mo > 12 || d < 1) return false
+  const dt = new Date(Date.UTC(y, mo - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d
+}
+
+function localStamp(utcMs: number): IcsStamp {
+  const local = new Date(utcMs)
+  return {
+    day: `${local.getFullYear()}-${two(local.getMonth() + 1)}-${two(local.getDate())}`,
+    time: `${two(local.getHours())}:${two(local.getMinutes())}`,
+    allDay: false,
+  }
+}
+
+/**
+ * Parses a DATE or DATE-TIME value. `params` is the property's parameter text
+ * (e.g. `;TZID=Europe/Paris`) so the zone can be applied. Returns null for an
+ * impossible date, and `unresolved` for a zone the runtime does not know.
+ */
+export function parseIcsDate(raw: string, params = ''): IcsStamp | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z|[+-]\d{4})?)?$/i.exec(raw.trim())
   if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  if (!validDate(y, mo, d)) return null
   const day = `${m[1]}-${m[2]}-${m[3]}`
   if (m[4] == null) return { day, time: '', allDay: true }
-  const time = `${m[4]}:${m[5]}`
-  if (m[7] === 'Z') {
-    // A UTC stamp is converted to the device's local wall clock, the same way
-    // the upstream `DateTime.utc(...).toLocal()` does.
-    const utc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0))
-    const local = new Date(utc)
-    return {
-      day: `${local.getFullYear()}-${two(local.getMonth() + 1)}-${two(local.getDate())}`,
-      time: `${two(local.getHours())}:${two(local.getMinutes())}`,
-      allDay: false,
-    }
+  const hh = Number(m[4])
+  const mi = Number(m[5])
+  const ss = Number(m[6] || 0)
+  if (hh > 23 || mi > 59 || ss > 59) return null
+  const wall = Date.UTC(y, mo - 1, d, hh, mi, ss)
+  if (m[7]) {
+    if (m[7].toUpperCase() === 'Z') return localStamp(wall)
+    const sign = m[7][0] === '-' ? -1 : 1
+    const off = sign * (Number(m[7].slice(1, 3)) * 60 + Number(m[7].slice(3, 5))) * 60000
+    return localStamp(wall - off)
   }
-  return { day, time, allDay: false }
+  const tzid = /(?:^|;)TZID=("?)([^;:"]+)\1/i.exec(params)?.[2]
+  if (tzid) {
+    if (!knownZone(tzid)) return { day: '', time: '', allDay: false, unresolved: tzid }
+    return localStamp(zonedWallToUtc(wall, tzid))
+  }
+  // Floating time: RFC 5545 says it means the reader's local clock.
+  return { day, time: `${two(hh)}:${two(mi)}`, allDay: false }
 }
+
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000)
+const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
 
 /** Unfolds RFC 5545 continuation lines and parses the VEVENT blocks. */
 export function parseIcs(raw: string): IcsEvent[] {
   const lines: string[] = []
-  for (const l of raw.replace(/\r\n/g, '\n').split('\n')) {
+  for (const l of raw.slice(0, MAX_ICS_CHARS).replace(/\r\n/g, '\n').split('\n')) {
     if ((l.startsWith(' ') || l.startsWith('\t')) && lines.length) lines[lines.length - 1] += l.slice(1)
     else lines.push(l)
   }
   const out: IcsEvent[] = []
   const moved = new Map<string, Set<string>>()
   let cur: Record<string, string> | null = null
+  let params: Record<string, string> = {}
   let ex = new Set<string>()
+  let exParams = ''
   let sub = 0
   for (const rawLine of lines) {
     const line = rawLine.replace(/\s+$/, '')
     const upper = line.toUpperCase()
     if (upper === 'BEGIN:VEVENT') {
       cur = {}
+      params = {}
       ex = new Set()
       sub = 0
       continue
@@ -89,70 +184,8 @@ export function parseIcs(raw: string): IcsEvent[] {
       continue
     }
     if (upper === 'END:VEVENT' && cur) {
-      const start = parseIcsDate(cur['DTSTART'] ?? '')
-      if (start) {
-        let spanDays = 1
-        let endTime = start.allDay ? '' : start.time
-        const end = parseIcsDate(cur['DTEND'] ?? '')
-        if (end) {
-          spanDays = Math.max(1, dayDiff(end.day, start.day) + 1)
-          if (end.day !== start.day || !end.allDay) {
-            // DTEND is exclusive: a same-day event ends at its end time, and a
-            // multi-day all-day event covers up to the day before DTEND.
-            if (end.allDay) spanDays = Math.max(1, dayDiff(end.day, start.day))
-            spanDays = Math.max(1, spanDays)
-          }
-          endTime = end.allDay ? '' : end.time
-        } else {
-          const dur = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(
-            (cur['DURATION'] ?? '').trim(),
-          )
-          if (dur) {
-            const g = (i: number) => Number(dur[i] ?? 0) || 0
-            spanDays = Math.max(1, 7 * g(1) + g(2) + (start.allDay ? 0 : 0))
-            const minutes = g(3) * 60 + g(4)
-            if (!start.allDay && minutes > 0) {
-              const total = Number(start.time.slice(0, 2)) * 60 + Number(start.time.slice(3)) + minutes
-              spanDays = Math.max(spanDays, 1 + Math.floor(total / 1440))
-              endTime = `${two(Math.floor((total % 1440) / 60))}:${two(total % 60)}`
-            } else if (spanDays < 1) spanDays = 1
-          } else if (start.allDay) {
-            spanDays = 1
-          } else {
-            const total = Number(start.time.slice(0, 2)) * 60 + Number(start.time.slice(3)) + 60
-            spanDays = Math.max(1, 1 + Math.floor(total / 1440))
-            endTime = `${two(Math.floor((total % 1440) / 60))}:${two(total % 60)}`
-          }
-        }
-        const rule: Record<string, string> = {}
-        for (const part of (cur['RRULE'] ?? '').split(';')) {
-          const kv = part.split('=')
-          if (kv.length === 2) rule[kv[0].toUpperCase()] = kv[1].toUpperCase()
-        }
-        const uid = cur['UID'] ?? `${start.day}T${start.time}-${cur['SUMMARY'] ?? ''}`
-        const rid = parseIcsDate(cur['RECURRENCE-ID'] ?? '')
-        if (rid && uid) {
-          if (!moved.has(uid)) moved.set(uid, new Set())
-          moved.get(uid)!.add(rid.day + (rid.time ? 'T' + rid.time : ''))
-        }
-        if ((cur['STATUS'] ?? '').toUpperCase() === 'CANCELLED') {
-          cur = null
-          continue
-        }
-        out.push({
-          uid,
-          title: unescapeText(cur['SUMMARY'] ?? 'Untitled'),
-          startDay: start.day,
-          startTime: start.allDay ? '' : start.time,
-          spanDays,
-          endTime: start.allDay ? '' : endTime,
-          allDay: start.allDay,
-          location: unescapeText(cur['LOCATION'] ?? ''),
-          notes: unescapeText(cur['DESCRIPTION'] ?? ''),
-          rrule: rule,
-          exdates: ex,
-        })
-      }
+      if (out.length >= MAX_ICS_EVENTS) break
+      if ((cur['STATUS'] ?? '').trim().toUpperCase() !== 'CANCELLED') out.push(buildEvent(cur, params, ex, moved))
       cur = null
       continue
     }
@@ -162,14 +195,17 @@ export function parseIcs(raw: string): IcsEvent[] {
     const head = line.slice(0, i)
     const value = line.slice(i + 1)
     const name = head.split(';')[0].toUpperCase()
+    const paramText = head.slice(name.length)
     if (name === 'EXDATE') {
+      exParams = paramText
       for (const v of value.split(',')) {
-        const d = parseIcsDate(v)
-        if (d) ex.add(d.day + (d.time ? 'T' + d.time : ''))
+        const d = parseIcsDate(v, exParams)
+        if (d && !d.unresolved) ex.add(d.day + (d.time ? 'T' + d.time : ''))
       }
       continue
     }
     cur[name] = value
+    params[name] = paramText
   }
   for (const e of out) {
     const m = moved.get(e.uid)
@@ -178,11 +214,116 @@ export function parseIcs(raw: string): IcsEvent[] {
   return out
 }
 
-const dayDiff = (a: string, b: string) => Math.round((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000)
+function buildEvent(
+  cur: Record<string, string>,
+  params: Record<string, string>,
+  ex: Set<string>,
+  moved: Map<string, Set<string>>,
+): IcsEvent {
+  const problems: string[] = []
+  const uidRaw = (cur['UID'] ?? '').trim()
+  const hasUid = uidRaw.length > 0
+  const title = unescapeText(cur['SUMMARY'] ?? 'Untitled')
+  const base = {
+    uid: hasUid ? uidRaw : '',
+    hasUid,
+    title,
+    location: unescapeText(cur['LOCATION'] ?? ''),
+    notes: unescapeText(cur['DESCRIPTION'] ?? ''),
+    exdates: ex,
+  }
+  const rule: Record<string, string> = {}
+  for (const part of (cur['RRULE'] ?? '').split(';')) {
+    const kv = part.split('=')
+    if (kv.length === 2) rule[kv[0].toUpperCase()] = kv[1].toUpperCase()
+  }
+  const fail = (why: string): IcsEvent => ({
+    ...base,
+    uid: base.uid || `no-start-${title}`,
+    startDay: '',
+    startTime: '',
+    spanDays: 1,
+    endTime: '',
+    durationKnown: false,
+    allDay: false,
+    rrule: rule,
+    problems: [...problems, why],
+  })
+  const start = parseIcsDate(cur['DTSTART'] ?? '', params['DTSTART'] ?? '')
+  if (!start) return fail('start time missing or invalid')
+  if (start.unresolved) return fail(`time zone "${start.unresolved}" is not known to this device`)
+  const uid = base.uid || `${start.day}T${start.time}-${title}`
+  if (!hasUid) problems.push('no UID: matched by title')
+
+  let spanDays = 1
+  let endTime = ''
+  let durationKnown = true
+  if (start.allDay) {
+    const end = parseIcsDate(cur['DTEND'] ?? '', params['DTEND'] ?? '')
+    const dur = parseDuration(cur['DURATION'] ?? '')
+    if (end && !end.unresolved && end.allDay) spanDays = Math.max(1, dayDiff(end.day, start.day))
+    else if (dur) spanDays = Math.max(1, dur.days)
+    else if (end?.unresolved) problems.push(`end time zone "${end.unresolved}" is not known`)
+  } else {
+    const startMin = toMinutes(start.time)
+    const end = parseIcsDate(cur['DTEND'] ?? '', params['DTEND'] ?? '')
+    const dur = parseDuration(cur['DURATION'] ?? '')
+    if (end && end.unresolved) {
+      problems.push(`end time zone "${end.unresolved}" is not known`)
+      durationKnown = false
+    } else if (end && !end.allDay) {
+      const days = dayDiff(end.day, start.day)
+      const span = days * 1440 + toMinutes(end.time) - startMin
+      if (span < 0) {
+        problems.push('end is before start')
+        durationKnown = false
+      } else {
+        spanDays = 1 + days
+        endTime = end.time
+      }
+    } else if (dur) {
+      const total = startMin + dur.minutes
+      spanDays = 1 + Math.floor(total / 1440)
+      endTime = `${two(Math.floor((total % 1440) / 60))}:${two(total % 60)}`
+    } else {
+      durationKnown = false
+      problems.push('no end time or duration in the file')
+    }
+  }
+
+  const rid = parseIcsDate(cur['RECURRENCE-ID'] ?? '', params['RECURRENCE-ID'] ?? '')
+  if (rid && !rid.unresolved && hasUid) {
+    if (!moved.has(uid)) moved.set(uid, new Set())
+    moved.get(uid)!.add(rid.day + (rid.time ? 'T' + rid.time : ''))
+  }
+  return {
+    ...base,
+    uid,
+    startDay: start.day,
+    startTime: start.allDay ? '' : start.time,
+    spanDays,
+    endTime: start.allDay ? '' : endTime,
+    durationKnown,
+    allDay: start.allDay,
+    rrule: rule,
+    problems,
+  }
+}
+
+/** Parses `P1W2DT3H4M5S` style durations into days and minutes. */
+function parseDuration(raw: string): { days: number; minutes: number } | null {
+  const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(raw.trim())
+  if (!m || m[1] === '-') return null
+  const g = (i: number) => Number(m[i] ?? 0) || 0
+  const days = g(2) * 7 + g(3)
+  const minutes = days * 1440 + g(4) * 60 + g(5) + Math.floor(g(6) / 60)
+  if (minutes === 0 && !/\d/.test(raw)) return null
+  return { days, minutes }
+}
+
 /** Day of week with Sunday = 0, matching the RRULE weekday letters. */
 export const dow = (day: string) => new Date(day + 'T00:00:00Z').getUTCDay()
 export const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate()
-const pad = (n: number) => String(n).padStart(2, '0')
 const dayOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`
 function addMonths(day: string, months: number) {
   const [y, m] = day.split('-').map(Number)
@@ -206,18 +347,20 @@ export function nthWeekday(year: number, month: number, pos: number, weekday: nu
 
 /**
  * Expands events into concrete occurrences between two days, inclusive.
- * Repeats stop at COUNT, UNTIL, EXDATE or the end of the window; the guard
- * keeps a malformed file from looping forever.
+ * Repeats stop at COUNT, UNTIL, EXDATE or the end of the window. The iteration
+ * guard and the occurrence cap keep a malformed file from running long.
  */
 export function expandIcs(events: IcsEvent[], from: string, to: string): IcsOccurrence[] {
   const out: IcsOccurrence[] = []
   for (const e of events) {
+    if (!e.startDay) continue
+    if (out.length >= MAX_ICS_OCCURRENCES) break
     const emit = (day: string) => {
       const endDay = offset(day, e.spanDays - 1)
       const key = day + (e.startTime ? 'T' + e.startTime : '')
       if (e.exdates.has(key)) return
       if (day > to || endDay < from) return
-      out.push({ ...e, day, time: e.startTime, key: `${e.uid}|${key}` })
+      if (out.length < MAX_ICS_OCCURRENCES) out.push({ ...e, day, time: e.startTime, key: `${e.uid}|${key}` })
     }
     const freq = e.rrule['FREQ']
     if (!freq) {
@@ -226,17 +369,13 @@ export function expandIcs(events: IcsEvent[], from: string, to: string): IcsOccu
     }
     const step = Math.max(1, Number.parseInt(e.rrule['INTERVAL'] ?? '1', 10) || 1)
     const count = e.rrule['COUNT'] ? Number.parseInt(e.rrule['COUNT'], 10) : null
-    const untilRaw = (e.rrule['UNTIL'] ?? '').trim()
-    let until: string | null = null
-    const untilStamp = parseIcsDate(untilRaw)
-    if (untilStamp) until = untilStamp.day
+    const untilStamp = parseIcsDate(e.rrule['UNTIL'] ?? '')
+    const until: string | null = untilStamp && !untilStamp.unresolved ? untilStamp.day : null
     const byDayRaw = (e.rrule['BYDAY'] ?? '')
       .split(',')
       .map((d) => d.trim())
       .filter(Boolean)
-    const byDay = byDayRaw
-      .map((d) => weekdayIndex[d.replace(/[-+\d]/g, '')])
-      .filter((n) => n !== undefined)
+    const byDay = byDayRaw.map((d) => weekdayIndex[d.replace(/[-+\d]/g, '')]).filter((n) => n !== undefined)
     const posMatch =
       freq === 'MONTHLY' && byDayRaw.length === 1 ? /^([+-]?\d)(MO|TU|WE|TH|FR|SA|SU)$/.exec(byDayRaw[0]) : null
     const monthDay = freq === 'MONTHLY' && e.rrule['BYMONTHDAY'] ? Number.parseInt(e.rrule['BYMONTHDAY'], 10) : null
@@ -247,7 +386,7 @@ export function expandIcs(events: IcsEvent[], from: string, to: string): IcsOccu
       if (count != null && n >= count) break
       if (freq === 'WEEKLY' && byDay.length) {
         // Step whole Monday-based weeks, then walk the chosen weekdays inside.
-        const mondayStart = offset(e.startDay, -(dow(e.startDay) + 6) % 7 + 7 * step * k)
+        const mondayStart = offset(e.startDay, -((dow(e.startDay) + 6) % 7) + 7 * step * k)
         if (mondayStart > to || (until && mondayStart > until)) break
         for (const wd of [...byDay].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))) {
           const candidate = offset(mondayStart, (wd + 6) % 7)

@@ -955,7 +955,7 @@ export function HabitGoalControl({ habit: h }: { habit: Habit }) {
 }
 
 export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLog' }>) {
-  const { today, toast, close, update, sample } = useApp()
+  const { today, toast, close, update, sample, data } = useApp()
   const { change } = useHabits()
   const steps = h.steps || []
   const doneSteps = (h.entries[day]?.steps || []).filter((id) => steps.some((st) => st.id === id))
@@ -972,7 +972,12 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
   )
   const [count, setCount] = useState(String(log?.value ?? ''))
   const [note, write] = useState(log?.note || '')
+  const [cost, setCost] = useState(log?.cost != null ? String(log.cost) : '')
+  const currency = data.ledger.currency
   function save() {
+    const amount = cost.trim() ? Number(cost) : undefined
+    if (amount !== undefined && (!Number.isFinite(amount) || amount < 0 || amount > 10000000 || Math.round(amount * 100) !== amount * 100))
+      return toast('Enter a cost of 0 or more, with at most two decimals.')
     const value =
       choice === 'rest'
         ? undefined
@@ -985,7 +990,8 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
             : choice === 'miss'
               ? 0
               : undefined
-    change(h, day, { value, rest: choice === 'rest', note: note.trim() })
+    // Merge into the existing day so checklist steps and the check-in time survive a save.
+    change(h, day, { ...log, value, rest: choice === 'rest', note: note.trim(), cost: amount })
     close()
     toast('Check-in saved', () => change(h, day, log || {}))
   }
@@ -1062,6 +1068,18 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
             value={note}
             onChange={(e) => write(e.target.value)}
             placeholder="What helped or got in the way?"
+          />
+        </label>
+        <label>
+          Spent on this habit ({currency}, optional)
+          <input
+            type="number"
+            min={0}
+            step={0.01}
+            inputMode="decimal"
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+            placeholder="Leave empty if nothing was spent"
           />
         </label>
         <div className="form-footer">

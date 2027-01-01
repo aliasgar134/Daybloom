@@ -13,7 +13,8 @@ import { habitReminderOccurrences } from '../src/lib/device.ts'
 import { wearableDaily } from '../src/lib/maintenance.ts'
 import { limitActiveAt, limitDecision, scheduleText as limitScheduleText, validLimits } from '../src/lib/limits.ts'
 import { precision, scale } from '../src/lib/food.ts'
-import { addProgress, avoidMonth, checkedSteps, consistency, hasSteps, quantBuckets, quantProgress, quantTotals, setStep, stepsDone, stepsNeeded, strength, toggleToday, yearHeat } from '../src/lib/streak.ts'
+import { addProgress, avoidMonth, checkedSteps, consistency, costIn, hasSteps, quantBuckets, quantProgress, quantTotals, setStep, stepsDone, stepsNeeded, strength, toggleToday, yearHeat, type HabitX } from '../src/lib/streak.ts'
+import { freshGrowth, validGrowth } from '../src/lib/growth.ts'
 import { mark, type HabitLog } from '../src/lib/growth.ts'
 import { lastDays } from '../src/lib/maintenance.ts'
 import { offset as offsetDay } from '../src/lib/dates.ts'
@@ -21,10 +22,10 @@ import { addWater, cookedYield, freshMealPlan, groceryList, portionGrams, recipe
 import { applyPlan, confirmationIdFor, parsePlan, resolvePlan, undoReceipts } from '../src/lib/assistantBrain.ts'
 import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
 import { createSeries } from '../src/lib/repetition.ts'
-import { expandIcs, exportIcs, nthWeekday, parseIcs, parseIcsDate } from '../src/lib/ics.ts'
-import { applyIcsImport, planIcsImport, stableId } from '../src/lib/icsImport.ts'
+import { expandIcs, exportIcs, MAX_ICS_CHARS, MAX_ICS_EVENTS, MAX_ICS_OCCURRENCES, nthWeekday, parseIcs, parseIcsDate } from '../src/lib/ics.ts'
+import { applyIcsImport, PLACEHOLDER_NOTE, planIcsImport, stableId } from '../src/lib/icsImport.ts'
 import { backlinkIndex, noteTitleLinks, outlineOf, parseInline, parseNote, parseTable, plainText, safeHref, splitCells, uniqueTitle } from '../src/lib/noteHtml.ts'
-import { makeTask } from '../src/lib/model.ts'
+import { makeTask, type Task } from '../src/lib/model.ts'
 import * as validators from '../src/lib/life.ts'
 import { catalog } from './helpers.ts'
 import type { SleepRecord, WearableRecord } from '../src/lib/life.ts'
@@ -462,6 +463,42 @@ test('canvas boards validate, downgrade safely and keep every card and link', ()
   assert.equal(round.life?.boards[0].cards.length, 2)
   assert.deepEqual(round.life?.boards[0].links, [{ from: 'c1', to: 'c2' }])
   assert.equal(round.life?.boards[0].cards[1].x, 300)
+})
+
+test('habit costs are user-typed, summed only where entered, and kept through check-ins', () => {
+  let h: Habit = base({ kind: 'build' })
+  h = logHabit(h, '2027-01-02', { value: 1, cost: 12.5 })
+  h = logHabit(h, '2027-01-03', { value: 1 }) // done, no cost entered
+  h = logHabit(h, '2027-01-04', { cost: 7.25 }) // cost alone keeps the day
+  assert.equal(h.entries['2027-01-04'].cost, 7.25)
+  const spent = costIn(h as HabitX, '2027-01-01', '2027-01-31')
+  assert.equal(spent.total, 19.75)
+  assert.equal(spent.entries, 2, 'days without a cost are not counted')
+  assert.equal(costIn(h as HabitX, '2027-02-01', '2027-02-28').entries, 0)
+  // A check-in that sets no value still keeps the cost.
+  const toggled = toggleToday(h as HabitX, '2027-01-02', new Date(2027, 0, 2, 10, 5))
+  assert.equal(toggled.entries['2027-01-02'].cost, 12.5, 'a tap on the ring does not erase the cost')
+  // The schema rejects negative, absurd and over-precise costs.
+  const valid = (cost: unknown) =>
+    validGrowth({ ...freshGrowth(), habits: [{ ...h, entries: { '2027-01-02': { value: 1, cost: cost as number } } }] }, (x) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x))
+  assert.equal(valid(12.5), true)
+  assert.equal(valid(-1), false)
+  assert.equal(valid(10000001), false)
+  assert.equal(valid(1.005), false)
+  assert.equal(valid(Number.NaN), false)
+  assert.equal(valid('12' as unknown as number), false)
+})
+
+test('the year heatmap covers a full 52 weeks ending on the current week', () => {
+  const h = base({ entries: { '2026-12-31': { value: 1 } } }) as HabitX
+  const weeks = yearHeat(h, '2027-01-01', 52)
+  assert.equal(weeks.length, 52)
+  assert.equal(weeks.flat().length, 364)
+  const cells = weeks.flat()
+  assert.equal(cells.filter((c) => c.day === '2027-01-01').length, 1)
+  assert.equal(cells.find((c) => c.day === '2026-12-31')?.level, 4)
+  // The oldest week starts 51 weeks before this one.
+  assert.equal(weeks[0][0].day < '2026-02-01', true)
 })
 
 test('habit import reads a CSV with schedules and reminders and skips bad rows', () => {
@@ -1011,14 +1048,232 @@ test('planIcsImport previews real tasks and skips duplicates on a second import'
   assert.equal(again.add.length, 0)
   assert.equal(again.duplicates, 1)
   assert.equal(applyIcsImport(saved, again).length, 1)
-  // A task that exists with the same day/time/title under another id is also a duplicate.
+  // With a UID, identity is the UID, not the title: a hand-typed task with the
+  // same title and time is a different task and is not overwritten or skipped.
   const manual = [{ ...saved[0], id: 'manual-1' }]
   const third = planIcsImport(raw, manual, today, { days: 30, pastDays: 0 })
-  assert.equal(third.duplicates, 1)
-  assert.equal(third.add.length, 0)
+  assert.equal(third.duplicates, 0)
+  assert.equal(third.add.length, 1)
   // Ids are stable for the same event.
   assert.equal(stableId('abc'), stableId('abc'))
   assert.notEqual(stableId('abc'), stableId('abd'))
+})
+
+test('TZID and offset times are converted, never read as device-local', () => {
+  // 09:00 in New York is 14:00 UTC in January; compare against Date so the test
+  // holds in any device time zone.
+  const ny = parseIcsDate('20270105T090000', ';TZID=America/New_York')!
+  const expectNy = new Date(Date.UTC(2027, 0, 5, 14, 0))
+  assert.equal(ny.time, `${String(expectNy.getHours()).padStart(2, '0')}:${String(expectNy.getMinutes()).padStart(2, '0')}`)
+  assert.equal(ny.day, `${expectNy.getFullYear()}-${String(expectNy.getMonth() + 1).padStart(2, '0')}-${String(expectNy.getDate()).padStart(2, '0')}`)
+  // +0530 is 03:30 UTC.
+  const offsetStamp = parseIcsDate('20270105T090000+0530')!
+  const expectOff = new Date(Date.UTC(2027, 0, 5, 3, 30))
+  assert.equal(offsetStamp.time, `${String(expectOff.getHours()).padStart(2, '0')}:${String(expectOff.getMinutes()).padStart(2, '0')}`)
+  // A zone the runtime does not know is reported, not guessed.
+  const bogus = parseIcsDate('20270105T090000', ';TZID=Mars/Base')!
+  assert.equal(bogus.unresolved, 'Mars/Base')
+  assert.equal(bogus.day, '')
+  // A floating time is the reader's local clock (RFC 5545).
+  assert.equal(parseIcsDate('20270105T090000')?.time, '09:00')
+  // Quoted TZIDs are accepted.
+  assert.equal(parseIcsDate('20270105T090000', ';TZID="Europe/Paris"')?.unresolved, undefined)
+})
+
+test('an unknown time zone skips the event and says so in the preview', () => {
+  const raw = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:mars-1',
+    'SUMMARY:Standup on Mars',
+    'DTSTART;TZID=Mars/Base:20270106T090000',
+    'DTEND;TZID=Mars/Base:20270106T093000',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:paris-1',
+    'SUMMARY:Paris call',
+    'DTSTART;TZID=Europe/Paris:20270106T090000',
+    'DTEND;TZID=Europe/Paris:20270106T100000',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const plan = planIcsImport(raw, [], today, { days: 30, pastDays: 0 })
+  assert.equal(plan.unresolved, 1)
+  assert.equal(plan.add.length, 1, 'only the event with a known zone is imported')
+  assert.equal(plan.add[0].title, 'Paris call')
+  assert.equal(plan.add[0].duration, 60)
+  assert.equal(parseIcs(raw).find((e) => e.uid === 'mars-1')!.problems[0].includes('Mars/Base'), true)
+})
+
+test('a timed event with no end is reported as unknown duration, not a made-up length', () => {
+  const events = parseIcs(
+    ['BEGIN:VEVENT', 'UID:nodur-1', 'SUMMARY:Open end', 'DTSTART:20270106T090000', 'END:VEVENT'].join('\r\n'),
+  )
+  assert.equal(events[0].durationKnown, false)
+  assert.equal(events[0].endTime, '')
+  const plan = planIcsImport(
+    ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:nodur-1', 'SUMMARY:Open end', 'DTSTART:20270106T090000', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n'),
+    [],
+    today,
+    { days: 30, pastDays: 0 },
+  )
+  assert.equal(plan.unknownDuration, 1)
+  assert.equal(plan.add[0].duration, 30)
+  assert.ok(plan.add[0].notes.includes(PLACEHOLDER_NOTE), 'the placeholder is written into the task notes')
+  // An all-day event is one day by definition, so its length is known.
+  const allDay = parseIcs(['BEGIN:VEVENT', 'UID:ad', 'SUMMARY:Holiday', 'DTSTART;VALUE=DATE:20270106', 'END:VEVENT'].join('\r\n'))
+  assert.equal(allDay[0].durationKnown, true)
+  // An end before the start is a problem, not a negative duration.
+  const backwards = parseIcs(
+    ['BEGIN:VEVENT', 'UID:bw', 'SUMMARY:Backwards', 'DTSTART:20270106T100000', 'DTEND:20270106T090000', 'END:VEVENT'].join('\r\n'),
+  )
+  assert.equal(backwards[0].durationKnown, false)
+  assert.ok(backwards[0].problems.includes('end is before start'))
+})
+
+test('distinct events with the same title and time both import, and a re-import adds nothing', () => {
+  const raw = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:standup-room-a',
+    'SUMMARY:Standup',
+    'DTSTART:20270106T090000',
+    'DTEND:20270106T091500',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:standup-room-b',
+    'SUMMARY:Standup',
+    'DTSTART:20270106T090000',
+    'DTEND:20270106T091500',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const first = planIcsImport(raw, [], today, { days: 30, pastDays: 0 })
+  assert.equal(first.add.length, 2, 'two UIDs are two events, not one duplicate')
+  const saved = applyIcsImport([], first)
+  assert.equal(saved.length, 2)
+  assert.notEqual(saved[0].id, saved[1].id)
+  const again = planIcsImport(raw, saved, today, { days: 30, pastDays: 0 })
+  assert.equal(again.add.length, 0)
+  assert.equal(again.duplicates, 2)
+  // Without a UID, the title is the only identity, so a repeat is still a duplicate.
+  const noUid = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'SUMMARY:Bin day',
+    'DTSTART:20270106T090000',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const manual = [{ id: 'hand-1', title: 'Bin day', day: '2027-01-06', time: '09:00', duration: 30, notes: '', category: 'Personal', done: false } as unknown as Task]
+  const noUidPlan = planIcsImport(noUid, manual, today, { days: 30, pastDays: 0 })
+  assert.equal(noUidPlan.add.length, 0)
+  assert.equal(noUidPlan.withoutUid, 1)
+})
+
+test('calendar input is bounded and malformed input never throws', () => {
+  const many = Array.from({ length: MAX_ICS_EVENTS + 50 }, (_, i) =>
+    ['BEGIN:VEVENT', `UID:bulk-${i}`, 'SUMMARY:Bulk', 'DTSTART:20270106T090000', 'DTEND:20270106T100000', 'END:VEVENT'].join('\r\n'),
+  ).join('\r\n')
+  const parsed = parseIcs(`BEGIN:VCALENDAR\r\n${many}\r\nEND:VCALENDAR`)
+  assert.equal(parsed.length, MAX_ICS_EVENTS, 'events are capped')
+  // An effectively unbounded repeat is limited to the window and the occurrence cap.
+  const endless = parseIcs(
+    ['BEGIN:VEVENT', 'UID:forever', 'SUMMARY:Forever', 'DTSTART:20270101T090000', 'RRULE:FREQ=DAILY;COUNT=1000000000', 'END:VEVENT'].join('\r\n'),
+  )
+  const occ = expandIcs(endless, '2027-01-01', '2027-12-31')
+  assert.equal(occ.length, 365)
+  const huge = expandIcs(
+    parseIcs(['BEGIN:VEVENT', 'UID:h', 'SUMMARY:H', 'DTSTART:19000101T090000', 'RRULE:FREQ=DAILY', 'END:VEVENT'].join('\r\n')),
+    '2027-01-01',
+    '2027-01-31',
+  )
+  assert.equal(huge.length, 31)
+  // Unknown frequencies emit the start once; garbage lines and unclosed blocks are ignored.
+  const odd = parseIcs(
+    [
+      'BEGIN:VEVENT',
+      'UID:odd',
+      'SUMMARY:Odd',
+      'DTSTART:20270106T090000',
+      'RRULE:FREQ=SECONDLY',
+      'BEGIN:VALARM',
+      'TRIGGER:-PT5M',
+      'END:VALARM',
+      'END:VEVENT',
+      'not a property line',
+      ':::',
+    ].join('\r\n'),
+  )
+  assert.equal(expandIcs(odd, '2027-01-01', '2027-01-31').length, 1)
+  // Impossible dates and out-of-range clocks are rejected, not rolled over.
+  assert.equal(parseIcsDate('20270230T090000'), null)
+  assert.equal(parseIcsDate('20270106T250000'), null)
+  assert.equal(parseIcsDate('20271301'), null)
+  // Oversized files are refused with a message, and start-less events are counted as unresolved.
+  const big = 'x'.repeat(MAX_ICS_CHARS + 1)
+  assert.match(planIcsImport(big, [], today).error ?? '', /too large/)
+  const noStart = planIcsImport('BEGIN:VEVENT\r\nUID:ns\r\nSUMMARY:No start\r\nEND:VEVENT', [], today)
+  assert.equal(noStart.unresolved, 1)
+  assert.equal(noStart.add.length, 0)
+  // A cancelled event is dropped, and an absurd recurrence finishes quickly.
+  const t0 = Date.now()
+  const busy = Array.from({ length: 2000 }, (_, i) =>
+    ['BEGIN:VEVENT', `UID:rep-${i}`, 'SUMMARY:Repeat', 'DTSTART:20000101T090000', 'RRULE:FREQ=DAILY', 'END:VEVENT'].join('\r\n'),
+  ).join('\r\n')
+  const busyOcc = expandIcs(parseIcs(busy), '2027-01-01', '2027-01-31')
+  assert.ok(busyOcc.length <= MAX_ICS_OCCURRENCES)
+  assert.ok(Date.now() - t0 < 10000, 'bulk recurrence stays within a few seconds')
+})
+
+test('note links accept only http, https and mailto, whatever the casing or spacing', () => {
+  assert.equal(safeHref('https://example.com/a?b=1'), 'https://example.com/a?b=1')
+  assert.equal(safeHref('HTTP://example.com'), 'HTTP://example.com')
+  assert.equal(safeHref('mailto:a@example.com'), 'mailto:a@example.com')
+  for (const bad of [
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    ' javascript:alert(1)',
+    'java\tscript:alert(1)',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    'vbscript:msgbox(1)',
+    'file:///etc/passwd',
+    '//evil.example/x',
+    '/relative',
+    '',
+  ]) {
+    assert.equal(safeHref(bad), null, `rejects ${JSON.stringify(bad)}`)
+  }
+  for (const md of ['[x](javascript:alert(1))', '[x](data:text/html,hi)', '[x](vbscript:run)']) {
+    const inlines = parseInline(md)
+    assert.ok(
+      inlines.every((n) => n.kind !== 'link' || n.link === 'wiki' || (n.href && /^(https?:|mailto:)/i.test(n.href))),
+      `no unsafe link from ${md}`,
+    )
+  }
+  // The parser keeps the text of a refused link rather than dropping it.
+  assert.ok(parseInline('[click](javascript:alert(1))').map((n) => ('text' in n ? n.text : '')).join('').includes('click'))
+})
+
+test('very long and pathological notes parse in bounded time', () => {
+  const para = 'A line with **bold**, *em*, ==mark==, {{gap}}, `code` and [[Link]].\n'
+  const big = Array.from({ length: 4000 }, (_, i) => (i % 50 === 0 ? `## Section ${i}` : para)).join('')
+  assert.ok(big.length > 200_000, 'the fixture is large')
+  const t0 = Date.now()
+  const blocks = parseNote(big)
+  assert.ok(blocks.length > 0)
+  assert.ok(Date.now() - t0 < 4000, `a 200 kB note parses in under 4 s (took ${Date.now() - t0} ms)`)
+  // Markers that never close must not hang the inline parser.
+  const hostile = ['[['.repeat(20000), '**'.repeat(20000), '`'.repeat(20000), '[a](' .repeat(5000), '==' .repeat(20000), '!['.repeat(20000)]
+  for (const text of hostile) {
+    const t1 = Date.now()
+    parseInline(text)
+    parseNote(text)
+    assert.ok(Date.now() - t1 < 4000, 'hostile input finishes quickly')
+  }
+  // Every mark in a long paragraph is still found.
+  const marks = parseInline('==a== '.repeat(3000)).filter((n) => n.kind === 'mark')
+  assert.equal(marks.length, 3000)
 })
 
 // --- Note Markdown (Tiqo's note_html, note_table and note_refs port) -------

@@ -7,6 +7,7 @@ import { offset } from '../lib/dates.ts'
 import {
   avoidMonth,
   checkedSteps,
+  costIn,
   consistency,
   hasSteps,
   oldestBack,
@@ -21,23 +22,36 @@ import {
 } from '../lib/streak.ts'
 import { lastDays } from '../lib/maintenance.ts'
 import { formatDate } from '../lib/dates.ts'
+import { money } from '../lib/money.ts'
 
 const periodNames: Record<QuantRange, string> = { week: 'Week', month: 'Month', year: 'Year' }
+const monthEnd = (day: string) => {
+  const [y, m] = day.split('-').map(Number)
+  return `${y}-${String(m).padStart(2, '0')}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+}
 
 // A year heatmap in the shape Streak's YearHeatmap uses: one column per week,
 // one cell per day, shade by how much was done. Keyboard reachable: each cell is
 // a button with a full date in its label.
 export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string }) {
   const { open } = useApp()
-  const weeks = useMemo(() => yearHeat(habit as HabitX, today, 26), [habit, today])
+  const [span, setSpan] = useState<26 | 52>(26)
+  const weeks = useMemo(() => yearHeat(habit as HabitX, today, span), [habit, today, span])
   const total = weeks.flat().filter((c) => c.level === 4).length
   return (
     <section className="card heatmap-card">
       <div className="spread">
         <h3>
-          <CalendarDays size={16} /> Last six months
+          <CalendarDays size={16} /> {span === 52 ? 'Last year' : 'Last six months'}
         </h3>
         <span className="subtle small">{total} done</span>
+      </div>
+      <div className="segmented heat-span" role="group" aria-label="Heatmap length">
+        {([26, 52] as const).map((n) => (
+          <button key={n} type="button" aria-pressed={span === n} className={span === n ? 'on' : ''} onClick={() => setSpan(n)}>
+            {n === 26 ? '6 months' : '1 year'}
+          </button>
+        ))}
       </div>
       <div className="year-heat" role="img" aria-label={`${habit.name} heatmap, ${total} completed days`}>
         {weeks.map((column, i) => (
@@ -58,7 +72,7 @@ export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string 
           </div>
         ))}
       </div>
-      <p className="hint small">Each column is a week, oldest on the left. Tap a day to open that day.</p>
+      <p className="hint small">Each column is a week, oldest on the left. Shade is done (darkest) to missed. Tap a day to open it.</p>
     </section>
   )
 }
@@ -66,7 +80,7 @@ export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string 
 // The per-habit detail sheet: selectable periods, a bar chart of what was done,
 // totals and, for an avoid habit, clean days and slips for the month.
 export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
-  const { close } = useApp()
+  const { close, data } = useApp()
   const [range, setRange] = useState<QuantRange>(hasSteps(habit as HabitX) ? 'week' : 'month')
   const [back, setBack] = useState(0)
   const h = habit as HabitX
@@ -77,6 +91,10 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
   const oldest = oldestBack(h, day, range)
   const month = avoidMonth(habit, day, day.slice(0, 7))
   const isAvoid = habit.kind === 'avoid'
+  // The period the chart shows, clipped to today: money only counts what was typed in.
+  const periodStart = buckets[0]?.day ?? day
+  const periodEnd = range === 'year' ? `${periodStart.slice(0, 4)}-12-31` : range === 'month' ? monthEnd(periodStart) : offset(periodStart, 6)
+  const spent = costIn(h, periodStart, periodEnd > day ? day : periodEnd)
   return (
     <Sheet title={`${habit.name} · progress`} className="habit-stats-sheet">
       <div className="form">
@@ -138,6 +156,13 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
             <dt>Done this week</dt>
             <dd>
               {streak.done}/{streak.scheduled}
+            </dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd>
+              {spent.entries > 0 ? money(spent.total, data.ledger.currency) : '—'}
+              <small className="subtle"> {spent.entries > 0 ? `${spent.entries} entered` : 'none entered'}</small>
             </dd>
           </div>
           <div>

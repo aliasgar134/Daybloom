@@ -6,21 +6,34 @@
 // existing list, and a stable id derived from the event uid so a second import
 // of the same calendar finds the task it created last time.
 import { offset } from './dates.ts'
-import { expandIcs, parseIcs, type IcsEvent, type IcsOccurrence } from './ics.ts'
+import { expandIcs, MAX_ICS_CHARS, MAX_ICS_EVENTS, MAX_ICS_OCCURRENCES, parseIcs, type IcsEvent, type IcsOccurrence } from './ics.ts'
 import { makeTask, type Category, type Task } from './model.ts'
 
 export type IcsImportOptions = { days?: number; pastDays?: number; category?: Category }
 export type IcsImportPlan = {
   /** Tasks to add, oldest first. */
   add: Task[]
-  /** Occurrences already in the task list. */
+  /** Occurrences already in the task list, or repeated inside the same file. */
   duplicates: number
-  /** Occurrences outside the import window. */
+  /** Events whose repeat never lands inside the window. */
   outsideWindow: number
+  /** Events skipped because the start is unreadable or uses an unknown time zone. */
+  unresolved: number
+  /** Added events with no end time in the file; they get a 30-minute placeholder that the note says so. */
+  unknownDuration: number
+  /** Events without a UID, matched to existing tasks by title instead. */
+  withoutUid: number
+  /** True when the file was cut at the size, event or occurrence cap. */
+  truncated: boolean
+  /** Set when the whole file was refused. */
+  error?: string
   first: string
   last: string
   events: number
 }
+
+export const PLACEHOLDER_MINUTES = 30
+export const PLACEHOLDER_NOTE = 'Duration not given in the calendar file; set a length here.'
 
 const clampText = (v: string, max: number) => v.replace(/\s+/g, ' ').trim().slice(0, max)
 
@@ -38,51 +51,62 @@ export function stableId(input: string) {
   return ((h2 >>> 0) * 4294967296 + (h1 >>> 0)).toString(36)
 }
 
-function minutesBetween(start: string, end: string) {
-  if (!start || !end) return 0
-  const [sh, sm] = start.split(':').map(Number)
-  const [eh, em] = end.split(':').map(Number)
-  const diff = eh * 60 + em - (sh * 60 + sm)
-  return diff > 0 ? diff : 0
-}
-
 function taskKey(t: { day: string; time: string; title: string }) {
   return `${t.day}|${t.time}|${t.title.trim().toLowerCase()}`
 }
 
-/** Builds the preview for one calendar file. Nothing is written yet. */
+/**
+ * Builds the preview for one calendar file. Nothing is written yet.
+ *
+ * Identity: an event with a UID is a duplicate only when the task with the same
+ * `uid + occurrence` id exists, so two different events with the same title and
+ * time both import. Only events without a UID fall back to matching by day,
+ * time and title.
+ */
 export function planIcsImport(raw: string, tasks: Task[], today: string, options: IcsImportOptions = {}): IcsImportPlan {
+  const empty = { add: [], duplicates: 0, outsideWindow: 0, unresolved: 0, unknownDuration: 0, withoutUid: 0, first: '', last: '', events: 0 }
+  if (raw.length > MAX_ICS_CHARS) return { ...empty, truncated: true, error: 'That calendar file is too large to read here.' }
   const days = Math.max(1, Math.min(370, options.days ?? 60))
   const pastDays = Math.max(0, Math.min(60, options.pastDays ?? 7))
   const from = offset(today, -pastDays)
   const to = offset(today, days)
   const events: IcsEvent[] = parseIcs(raw)
-  const occurrences: IcsOccurrence[] = expandIcs(events, from, to)
-  const seen = new Set(tasks.map(taskKey))
+  const readable = events.filter((e) => e.startDay)
+  const occurrences: IcsOccurrence[] = expandIcs(readable, from, to)
   const takenIds = new Set(tasks.map((t) => t.id))
+  const titleKeys = new Set(tasks.map(taskKey))
   const add: Task[] = []
   let duplicates = 0
+  let unknownDuration = 0
+  let withoutUid = 0
   const expanded = new Set(occurrences.map((o) => o.uid))
-  // Events whose repeat never lands inside the window are reported so the
-  // preview can say what it skipped rather than silently dropping it.
-  const outsideWindow = events.filter((e) => !expanded.has(e.uid)).length
+  const outsideWindow = readable.filter((e) => !expanded.has(e.uid)).length
   for (const occ of occurrences) {
     if (occ.day < from || occ.day > to) continue
     const title = clampText(occ.title || 'Untitled event', 160)
     const time = occ.allDay ? '' : occ.time
-    const key = taskKey({ day: occ.day, time, title })
-    if (seen.has(key)) {
+    const id = 'ics-' + stableId(occ.uid + '|' + occ.key)
+    if (!occ.hasUid) {
+      withoutUid++
+      const key = taskKey({ day: occ.day, time, title })
+      if (titleKeys.has(key)) {
+        duplicates++
+        continue
+      }
+      titleKeys.add(key)
+    }
+    if (takenIds.has(id)) {
       duplicates++
       continue
     }
-    seen.add(key)
-    const notes = clampText([occ.notes, occ.location ? `At ${occ.location}` : ''].filter(Boolean).join('\n'), 1500)
-    const minutes = occ.allDay
-      ? 30
-      : Math.max(15, Math.min(720, minutesBetween(occ.time, occ.endTime) || 30))
-    let id = 'ics-' + stableId(occ.uid + '|' + occ.key)
-    if (takenIds.has(id)) id = 'ics-' + stableId(occ.uid + '|' + occ.key + '|' + add.length)
     takenIds.add(id)
+    const known = occ.allDay || occ.durationKnown
+    if (!known) unknownDuration++
+    const span = (occ.spanDays - 1) * 1440 + (occ.endTime ? toMinutes(occ.endTime) : 0) - toMinutes(occ.time || '00:00')
+    const minutes = occ.allDay ? PLACEHOLDER_MINUTES : !known ? PLACEHOLDER_MINUTES : Math.max(15, Math.min(720, span))
+    const note = [occ.notes, occ.location ? `At ${occ.location}` : '', !known ? PLACEHOLDER_NOTE : '']
+      .filter(Boolean)
+      .join('\n')
     add.push(
       makeTask(
         {
@@ -91,7 +115,7 @@ export function planIcsImport(raw: string, tasks: Task[], today: string, options
           day: occ.day,
           time,
           duration: minutes,
-          notes,
+          notes: note.replace(/\r/g, '').trim().slice(0, 1500),
           category: options.category ?? 'Personal',
           important: false,
         },
@@ -104,16 +128,21 @@ export function planIcsImport(raw: string, tasks: Task[], today: string, options
     add,
     duplicates,
     outsideWindow,
+    unresolved: events.length - readable.length,
+    unknownDuration,
+    withoutUid,
+    truncated: events.length >= MAX_ICS_EVENTS || occurrences.length >= MAX_ICS_OCCURRENCES,
     first: add[0]?.day ?? '',
     last: add[add.length - 1]?.day ?? '',
     events: events.length,
   }
 }
 
-/** Applies a plan to a task list, skipping anything already present. */
+const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+
+/** Applies a plan to a task list. Existing tasks are never changed, only ids already present are skipped. */
 export function applyIcsImport(tasks: Task[], plan: IcsImportPlan): Task[] {
   const ids = new Set(tasks.map((t) => t.id))
-  const keys = new Set(tasks.map(taskKey))
-  const added = plan.add.filter((t) => !ids.has(t.id) && !keys.has(taskKey(t)))
+  const added = plan.add.filter((t) => !ids.has(t.id))
   return [...tasks, ...added]
 }

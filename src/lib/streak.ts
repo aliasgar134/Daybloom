@@ -341,6 +341,20 @@ export function rangeStats(h: HabitX, from: string, to: string) {
   }
   return { done, scheduled, missed: scheduled - done, value, rate: scheduled ? done / scheduled : 0 }
 }
+/**
+ * Money typed in for this habit between two days, inclusive. Only recorded
+ * `cost` values are summed: a day without one adds nothing and is not counted.
+ */
+export function costIn(h: HabitX, from: string, to: string) {
+  let total = 0
+  let entries = 0
+  for (const [day, log] of Object.entries(h.entries)) {
+    if (day < from || day > to || log.cost == null) continue
+    total += log.cost
+    entries++
+  }
+  return { total: Math.round(total * 100) / 100, entries }
+}
 export function currentRun(h: Habit, today: string) {
   return runs(h, today)
 }

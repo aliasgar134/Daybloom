@@ -96,6 +96,7 @@ export function CalendarImportSheet() {
         )}
         {plan && (
           <section className="import-preview" aria-label="Import preview">
+            {plan.error && <p className="error small">{plan.error}</p>}
             <div className="spread">
               <h3>
                 <FileText size={16} /> {plan.events} event{plan.events === 1 ? '' : 's'} read
@@ -125,12 +126,33 @@ export function CalendarImportSheet() {
             ) : (
               <p className="hint small">Nothing new in this window — every event is already in your tasks.</p>
             )}
-            <p className="hint small">
-              {plan.duplicates > 0 ? `${plan.duplicates} already in your tasks. ` : ''}
-              {plan.outsideWindow > 0
-                ? `${plan.outsideWindow} event${plan.outsideWindow === 1 ? '' : 's'} fall outside the next ${days} days.`
-                : ''}
-            </p>
+            <ul className="hint small import-notes">
+              {plan.duplicates > 0 && <li>{plan.duplicates} already in your tasks (same event, same time).</li>}
+              {plan.outsideWindow > 0 && (
+                <li>
+                  {plan.outsideWindow} event{plan.outsideWindow === 1 ? '' : 's'} fall outside the next {days} days.
+                </li>
+              )}
+              {plan.unresolved > 0 && (
+                <li>
+                  {plan.unresolved} event{plan.unresolved === 1 ? '' : 's'} skipped: the start time is unreadable or uses a
+                  time zone this device does not know. Nothing was guessed.
+                </li>
+              )}
+              {plan.unknownDuration > 0 && (
+                <li>
+                  {plan.unknownDuration} timed event{plan.unknownDuration === 1 ? ' has' : 's have'} no end time in the file;
+                  they get a 30-minute placeholder marked in the notes.
+                </li>
+              )}
+              {plan.withoutUid > 0 && (
+                <li>
+                  {plan.withoutUid} event{plan.withoutUid === 1 ? ' has' : 's have'} no UID, so they were matched to existing
+                  tasks by title and time.
+                </li>
+              )}
+              {plan.truncated && <li>The file is larger than the import limit; the first part was read.</li>}
+            </ul>
           </section>
         )}
         <div className="form-footer">

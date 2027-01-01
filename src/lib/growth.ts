@@ -10,6 +10,9 @@ export type HabitLog = {
   at?: string
   // Streak checklist: ids of the substeps checked on this day.
   steps?: string[]
+  // Money the user spent on this habit that day, typed in by hand. Never
+  // estimated, and absent when nothing was entered.
+  cost?: number
 }
 // Flexible schedule ported from Streak's ScheduleUnit (days/weeks/months)
 // with interval support. `days` still carries the weekdays for weekly plans.
@@ -210,7 +213,7 @@ export function mark(h: Habit, day: string) {
 }
 export function logHabit(h: Habit, day: string, log: HabitLog) {
   const entries = { ...h.entries }
-  if (!log.rest && !log.note && log.value == null) delete entries[day]
+  if (!log.rest && !log.note && log.value == null && log.cost == null) delete entries[day]
   else entries[day] = log
   return { ...h, entries }
 }
@@ -366,6 +369,7 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
             (l.value === undefined || count(l.value, h.kind === 'count' ? 10000000 : 1)) &&
             (l.rest === undefined || typeof l.rest === 'boolean') &&
             (l.note === undefined || text(l.note, 500)) &&
+            (l.cost === undefined || (typeof l.cost === 'number' && Number.isFinite(l.cost) && l.cost >= 0 && l.cost <= 10000000 && Math.round(l.cost * 100) === l.cost * 100)) &&
             (l.at === undefined || (text(l.at, 5) && /^([01]\d|2[0-3]):[0-5]\d$/.test(l.at))) &&
             (l.steps === undefined ||
               (Array.isArray(l.steps) && l.steps.length <= 40 && l.steps.every((x) => text(x, 100, true)))),
