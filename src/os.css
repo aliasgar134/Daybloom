@@ -2181,3 +2181,21 @@ html.reduce-motion .skeleton {
 .canvas-body { margin: 4px 0 0; font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: hidden; }
 .canvas-link { display: inline-block; margin-top: 4px; font-size: 0.8rem; overflow-wrap: anywhere; }
 .canvas-link:focus-visible, .canvas-title:focus-visible { outline: 2px solid var(--accent, #7c5cff); outline-offset: 2px; }
+
+/* Command palette: a modal list with a visible focus state and a reduced-motion-safe entrance. */
+.palette-backdrop { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.35); display: flex; align-items: flex-start; justify-content: center; padding: 10vh 12px 12px; }
+.palette { width: min(640px, 100%); max-height: 70vh; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.palette-search { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line, #0002); }
+.palette-search input { flex: 1; border: 0; background: transparent; font: inherit; font-size: 1rem; color: inherit; outline: none; }
+.palette-search input:focus-visible { outline: 2px solid var(--accent, #7c5cff); outline-offset: 2px; border-radius: 6px; }
+.palette-list { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
+.palette-item { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 10px; padding: 9px 10px; border-radius: 10px; cursor: pointer; }
+.palette-item.on { background: var(--accent-soft, #0001); outline: 2px solid var(--accent, #7c5cff); outline-offset: -2px; }
+.palette-item small { opacity: 0.7; }
+.palette-group { grid-column: 1 / -1; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; opacity: 0.6; margin-top: 6px; }
+.palette-empty { padding: 14px; opacity: 0.75; }
+.palette-foot { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line, #0002); }
+@media (prefers-reduced-motion: no-preference) {
+  .palette { animation: palette-in 140ms ease-out; }
+  @keyframes palette-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+}

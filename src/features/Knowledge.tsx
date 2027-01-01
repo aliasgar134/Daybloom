@@ -74,12 +74,19 @@ export { backlinkIndex, outlineOf }
 
 type View = 'notes' | 'cards' | 'graph' | 'canvas'
 
+// The command palette sets this to open one note when Knowledge mounts. It is read once and cleared.
+export const pendingNoteOpen: { id: string | null } = { id: null }
+
 export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
   const { data, update, today, toast, sample } = useApp()
   const [view, setView] = useState<View>('notes')
   const [folder, setFolder] = useState<string>('All notes')
   const [query, setQuery] = useState('')
-  const [editing, setEditing] = useState<Note | null>(null)
+  const [editing, setEditing] = useState<Note | null>(() => {
+    const id = pendingNoteOpen.id
+    pendingNoteOpen.id = null
+    return id ? (data.life?.notes ?? []).find((n) => n.id === id) ?? null : null
+  })
   const [reviewing, setReviewing] = useState(false)
 
   const life = data.life

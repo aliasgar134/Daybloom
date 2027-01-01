@@ -5,27 +5,8 @@ import { localDate } from './dates.ts'
 import { mode, persist, restore, clearRecords } from './records.ts'
 import { sampleData } from './samples.ts'
 
-export const pageNames = {
-  today: 'Today',
-  screen: 'Screen time',
-  tasks: 'Tasks',
-  plan: 'Plan',
-  health: 'Health',
-  sleep: 'Sleep',
-  bloom: 'Bloom AI',
-  focus: 'Focus',
-  tally: 'Tally',
-  food: 'Food diary',
-  habits: 'Habits',
-  recovery: 'Recovery',
-  skin: 'Skin',
-  knowledge: 'Knowledge',
-  study: 'Study',
-  wearables: 'Devices',
-  calendar: 'Calendar',
-  year: 'New Year plan',
-  life: '2027 plan',
-}
+export { pageNames }
+import { pageNames } from './pages.ts'
 // Pages are grouped so the tools sheet and the desktop nav stay readable as
 // Daybloom grows, instead of one long row of tabs.
 export const navGroups: Record<string, Page[]> = {

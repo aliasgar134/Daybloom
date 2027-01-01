@@ -37,7 +37,7 @@ import {
   StartSheet,
 } from './features/Settings.tsx'
 import { device } from './lib/device.ts'
-import { Wallet, LayoutGrid, Utensils, Sprout, Flag } from 'lucide-react'
+import { Wallet, LayoutGrid, Utensils, Sprout, Flag, Search } from 'lucide-react'
 import { HabitsPage, HabitSheet, HabitLogSheet } from './features/Habits.tsx'
 import { CalendarImportSheet } from './features/CalendarImport.tsx'
 import { HabitStatsSheet } from './features/HabitStats.tsx'
@@ -59,6 +59,7 @@ import { WearablesPage } from './features/Wearables.tsx'
 import { Plan2027Page } from './features/Plan2027.tsx'
 import { BloomCapture } from './features/BloomCapture.tsx'
 import { CanvasImportSheet } from './features/CanvasImport.tsx'
+import { CommandPalette, isPaletteShortcut } from './features/CommandPalette.tsx'
 import { navGroups } from './lib/context.tsx'
 import {
   BedDouble,
@@ -342,6 +343,17 @@ function Inbox() {
   )
 }
 function Header() {
+  const [palette, setPalette] = useState(false)
+  useEffect(() => {
+    // Global shortcut. Ctrl/Cmd+K toggles the palette; the palette's own Escape handling closes it.
+    const key = (e: KeyboardEvent) => {
+      if (!isPaletteShortcut(e)) return
+      e.preventDefault()
+      setPalette((p) => !p)
+    }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [])
   const { page, navigate, data, today, open, sample, changeSpace } = useApp()
   const unread = alerts(data, today).some((x) => !data.seen.includes(x.id))
   const links = (Object.keys(navIcons) as Page[]).map((p) => {
@@ -365,6 +377,8 @@ function Header() {
     )
   })
   return (
+    <>
+    {palette && <CommandPalette onClose={() => setPalette(false)} />}
     <header className="topbar">
       <div className="wrap topbar-inner">
         <a
@@ -393,6 +407,9 @@ function Header() {
             </button>
           )}
           {page !== 'today' && data.timer && <FocusButton mini />}
+          <IconButton label="Command palette (Ctrl or Cmd K)" className="palette-button" onClick={() => setPalette(true)}>
+            <Search size={20} />
+          </IconButton>
           <IconButton
             label="All tools"
             className={'tools-button ' + (extra.includes(page) ? 'current' : '')}
@@ -412,6 +429,7 @@ function Header() {
         </div>
       </div>
     </header>
+    </>
   )
 }
 function Shortcuts() {
