@@ -404,3 +404,16 @@ Not done or unverified:
 * The 24-hour timeline is not rendered in the UI yet.
 * Progressive non-punitive cues beyond the replacement cards, and Android export, are not done.
 * Track A wording (`docs/store/LISTING.md` line 19, `docs/store/TEST_PLAN.md` lines 15–16 "Erase everything") is still open.
+
+## Round 13: fresh-test APK via free GitHub Actions
+
+Owner approved 00:12 IST. Fresh-test only: a separate key, output name `Daybloom-1.2.1-fresh-test`, never an upgrade. Install only on a clean test device or profile.
+
+* Workflow `.github/workflows/fresh-test-apk.yml`: push trigger on `arena/c22770c3-daybloom` only, `contents: read`, ubuntu-24.04, no secrets, no key files uploaded, 1-day artifact containing only the APK, SHA256SUMS, SOURCE.txt, verification.log and WARNING.txt.
+* Verification `scripts/verify-fresh-test.sh`: apksigner, zipalign, aapt2 badging, baseline-signer rejection, SHA256SUMS and SOURCE.txt. Publishes the APK hash, size, signer and source SHA as a `fresh-test APK evidence` notice.
+* Java fixes for the CI javac on platform 36: `HealthReader.java` (Health Connect API names, checked `JSONException`), `MainActivity.java` (`JSONException` catch).
+* Run history on this branch (all push events): 53182631463 (`0d6a32c`) failed at build; 53182849124, 53183029166, 53183128528, 53183268657, 53183547865, 53183763966, 53183900872, 53184061707 failed at verify, with the javac errors fixed in between; 53184216058 (`1b130cd`) success; 53184373406 (`7e35689`) success; **53184631219 (`ae511e0`) success, all steps green.**
+* The build step was reporting success while javac failed under run 53183268657, because the `tee` pipe hid the exit status. `ae511e0` sets `pipefail` on both piped steps.
+* Artifact of run 53184631219: `Daybloom-1.2.1-fresh-test`, 1,578,387 bytes, expires 2027-01-02T19:02:01Z. APK SHA-256 `6145e4088e3dccb5eac72ba9cba02690afe7d196d961faff3967c9a2eb8a67f1`, 1,621,127 bytes, package `app.daybloom`, versionCode 6, versionName 1.2.1, fresh-test signer `35163abbd0eed35ca3485f3b380854ed554841ff3b77499407df8d49c5176ba9`. Values are from the CI notice. The artifact zip was not downloaded, so they are not independently checked here.
+
+Not verified: no device install, no upgrade path, no Play or AAB, and no runtime check of the APK. The Java ledger test has not been run here, since there is no JDK compiler in this sandbox. Track A and Track B gates remain open as listed in round 12.
