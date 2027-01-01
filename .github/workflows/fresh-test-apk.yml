@@ -73,12 +73,15 @@ jobs:
         id: build
         env:
           DAYBLOOM_BUILD_MODE: fresh-test
-        run: bash scripts/android.sh 2>&1 | tee build-android.log
+        run: |
+          set -o pipefail
+          bash scripts/android.sh 2>&1 | tee build-android.log
 
       - name: Verify APK and write evidence
         run: |
           rm -rf ci-out
           mkdir -p ci-out
+          set -o pipefail
           bash scripts/verify-fresh-test.sh build/Daybloom-fresh-test.apk ci-out "$GITHUB_SHA" 2>&1 | tee -a ci-out/verify-console.txt
           cp build/Daybloom-fresh-test.apk ci-out/
           cat > ci-out/WARNING.txt <<'TXT'
