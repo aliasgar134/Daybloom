@@ -2,6 +2,14 @@ import { dateOf, offset } from './dates.ts'
 export const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const everyDay = [1, 2, 3, 4, 5, 6, 0]
 export type HabitKind = 'build' | 'avoid' | 'count'
+// A habit cover is either one of the built-in original vector covers or a
+// photo the user picked. Photos are stored as small PNG, JPEG or WebP data URLs.
+export const habitArtIds = ['dawn', 'leaves', 'waves', 'grid'] as const
+export type HabitArtId = (typeof habitArtIds)[number]
+export type HabitCover = { kind: 'art'; id: HabitArtId } | { kind: 'photo'; src: string }
+// Icon names a habit may use. Each name maps to one bundled icon in the UI.
+export const habitIconNames = ['sprout', 'target', 'leaf', 'flame', 'dumbbell', 'book', 'droplet', 'moon', 'coffee', 'heart', 'star', 'sun'] as const
+export const habitCoverMaxChars = 350_000
 export type HabitLog = {
   value?: number
   rest?: boolean
@@ -40,6 +48,7 @@ export type Habit = {
   reminder?: HabitReminder
   color?: string
   icon?: string
+  cover?: HabitCover
   pinned?: boolean
   archived?: boolean
   photo?: boolean
@@ -393,7 +402,8 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
             /^([01]\d|2[0-3]):[0-5]\d$/.test(h.reminder.time) &&
             (h.reminder.snooze === undefined || [5, 10, 15].includes(h.reminder.snooze)))) &&
         (h.color === undefined || text(h.color, 20)) &&
-        (h.icon === undefined || text(h.icon, 40)) &&
+        (h.icon === undefined || (habitIconNames as readonly string[]).includes(h.icon)) &&
+        (h.cover === undefined || validCover(h.cover)) &&
         (h.steps === undefined ||
           (Array.isArray(h.steps) &&
             h.steps.length <= 40 &&
@@ -407,4 +417,14 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
         (h.photo === undefined || typeof h.photo === 'boolean'),
     )
   )
+}
+
+export function validCover(c: unknown): boolean {
+  if (!c || typeof c !== 'object') return false
+  const v = c as { kind?: unknown; id?: unknown; src?: unknown }
+  if (v.kind === 'art') return (habitArtIds as readonly unknown[]).includes(v.id)
+  if (v.kind === 'photo') {
+    return typeof v.src === 'string' && v.src.length <= habitCoverMaxChars && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v.src)
+  }
+  return false
 }

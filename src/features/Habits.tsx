@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
   CalendarDays,
@@ -54,6 +54,9 @@ import { StepsPanel, WeekStrip, YearHeatmapCard } from './HabitStats.tsx'
 import { addProgress, checkedSteps, consistency, hasSteps, setStep, stepsNeeded, toggleToday, type HabitX } from '../lib/streak.ts'
 import { habitsFromCsv, habitsFromJson, type HabitImportResult } from '../lib/habitCsv.ts'
 import { newId } from '../lib/model.ts'
+import { coverDataUrl } from '../lib/habitCover.ts'
+import { ArtCover, HabitCoverBanner, habitArt, habitIcons } from './HabitArt.tsx'
+import { habitIconNames, type HabitCover } from '../lib/growth.ts'
 import { dateOf, formatDate, labelDay, lastDays } from '../lib/dates.ts'
 
 function useHabits() {
@@ -133,11 +136,13 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
     <section
       className="card habit-card"
       data-category={h.category || undefined}
+      data-cover={h.cover ? h.cover.kind : undefined}
       style={h.color ? ({ ['--habit' as string]: h.color } as React.CSSProperties) : undefined}
     >
+      <HabitCoverBanner cover={h.cover} name={h.name} />
       <div className="habit-heading">
         <SymbolTile
-          icon={h.kind === 'count' ? Target : h.kind === 'avoid' ? Leaf : Sprout}
+          icon={h.icon && habitIcons[h.icon] ? habitIcons[h.icon].icon : h.kind === 'count' ? Target : h.kind === 'avoid' ? Leaf : Sprout}
           tone={h.kind === 'count' ? 'purple' : h.kind === 'avoid' ? 'orange' : 'green'}
         />
         <button className="habit-name" onClick={() => open({ kind: 'habit', habit: h })}>
@@ -568,6 +573,19 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
   const [archived, setArchived] = useState(base?.archived === true)
   const [category, setCategory] = useState(base?.category || '')
   const [color, setColor] = useState(base?.color || '')
+  const [icon, setIcon] = useState(base?.icon || '')
+  const [cover, setCover] = useState<HabitCover | undefined>(base?.cover)
+  const [coverNote, setCoverNote] = useState('')
+  const coverFile = useRef<HTMLInputElement>(null)
+  // Reads a user-picked file, checks its signature and size, then stores it as the cover.
+  async function pickCover(file: File) {
+    if (file.size > 400_000) return setCoverNote('Choose an image under about 250 KB.')
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const r = coverDataUrl(bytes)
+    if (!r.ok) return setCoverNote(r.reason)
+    setCover({ kind: 'photo', src: r.src })
+    setCoverNote('Photo set. It is stored on this device only.')
+  }
   const [atMost, setAtMost] = useState(base?.atMost === true)
   const [steps, setSteps] = useState<{ id: string; title: string }[]>(base?.steps || [])
   const [stepDraft, setStepDraft] = useState('')
@@ -607,7 +625,8 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
       steps: steps.length ? steps : undefined,
       stepsNeeded: steps.length ? Math.max(1, Math.min(steps.length, Math.round(Number(need) || 1))) : undefined,
       color: color || undefined,
-      icon: habit?.icon,
+      icon: icon || undefined,
+      cover,
       pinned: habit?.pinned,
       goalHistory: habit?.goalHistory,
       photo: habit?.photo,
@@ -848,6 +867,75 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
             Count only up to the target (a cap, not a floor)
           </label>
         )}
+        <fieldset className="cover-field">
+          <legend>
+            Cover <small className="hint">(optional)</small>
+          </legend>
+          <div className="cover-options" role="radiogroup" aria-label="Built-in covers">
+            <button type="button" role="radio" aria-checked={!cover} className={'cover-option plain' + (!cover ? ' on' : '')} onClick={() => setCover(undefined)}>
+              None
+            </button>
+            {habitArt.map((a) => {
+              const on = cover?.kind === 'art' && cover.id === a.id
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  aria-label={`${a.label} cover`}
+                  className={'cover-option' + (on ? ' on' : '')}
+                  onClick={() => setCover({ kind: 'art', id: a.id })}
+                >
+                  <ArtCover id={a.id} />
+                </button>
+              )
+            })}
+          </div>
+          <div className="row">
+            <Button tone="pale" className="small" onClick={() => coverFile.current?.click()}>
+              Choose a photo…
+            </Button>
+            <input
+              ref={coverFile}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void pickCover(f)
+              }}
+            />
+            {cover?.kind === 'photo' && <small className="hint">Photo cover in use</small>}
+          </div>
+          {coverNote && (
+            <p className="hint small" role="status">
+              {coverNote}
+            </p>
+          )}
+        </fieldset>
+        <fieldset className="icon-field">
+          <legend>
+            Icon <small className="hint">(optional)</small>
+          </legend>
+          <div className="icon-options" role="radiogroup" aria-label="Habit icon">
+            <button type="button" role="radio" aria-checked={!icon} className={'icon-option' + (!icon ? ' on' : '')} onClick={() => setIcon('')}>
+              Automatic
+            </button>
+            {habitIconNames.map((name) => {
+              const { label, icon: Glyph } = habitIcons[name]
+              const on = icon === name
+              return (
+                <button key={name} type="button" role="radio" aria-checked={on} aria-label={label} title={label} className={'icon-option' + (on ? ' on' : '')} onClick={() => setIcon(name)}>
+                  <Glyph size={18} aria-hidden="true" />
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
         <fieldset className="swatch-field">
           <legend>
             Colour <small className="hint">(optional)</small>
