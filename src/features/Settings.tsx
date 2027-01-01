@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Database,
   Download,
-  LockKeyhole,
   Settings2,
   ShieldCheck,
   Smartphone,
@@ -19,6 +18,7 @@ import {
 import { Button, Segments, Sheet, SymbolTile } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { device, exportBackup, healthSupported } from '../lib/device.ts'
+import { PrivacyNotice } from './PrivacyNotice.tsx'
 import { HeartPulse, Scale } from 'lucide-react'
 import { defaultGoals, emptyData, type Data, type Goals } from '../lib/model.ts'
 import { hasJournal, parseRecords } from '../lib/records.ts'
@@ -415,14 +415,7 @@ export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'da
         )}
         {tab === 'data' && (
           <>
-            <div className="callout">
-              <LockKeyhole size={21} />
-              <p>
-                This {sample ? 'sample space' : 'journal'} is stored locally. Clearing app or browser data
-                removes it. A backup includes readable health, nutrition, financial, phone and planning
-                records. Keep it somewhere private. Private check-ins stay separate and are excluded.
-              </p>
-            </div>
+            <PrivacyNotice sample={sample} />
             <div className="settings-links">
               <SettingLink
                 icon={Database}

@@ -344,3 +344,14 @@ Not done this round:
   detection from the previous round stays as it is.
 * Offline on-device AI: not present, not built, not claimed.
 * A real browser check (Chromium) of gestures, the graph and motion. Jsdom only.
+
+## Round 9: Play Store readiness (offline, free, no accounts)
+
+* Version candidate: 1.2.1, versionCode 6. Published baseline: 1.2.0, versionCode 5, signer `2edd49c1cddd98c1143896adfefa0b476222c21beb98636e12d4dc6a5028235b` (README at `9cb28f2`).
+* `src/lib/privacyFacts.ts` is the single source for Health Connect types (11), phone permissions and offline facts. Used by the in-app privacy notice (`src/features/PrivacyNotice.tsx`, Settings → Data & privacy), the Wearables card and the store drafts.
+* `PrivacyActivity.java` lists all 11 types. A test prevents the old incomplete wording from returning.
+* `scripts/apk-identity.sh` fails closed: it checks the published signer, package and versionCode (must be above 5). Tested only for the failure path, because no signed APK exists in this sandbox.
+* `scripts/android-bundle.sh` builds and signs an AAB with an existing upload key, and it refuses to run without a recorded upload identity. It was not run: no JDK, bundletool or SDK is available in this sandbox. Failure path tested.
+* `docs/store/` holds drafts only: signing, listing, data safety, health apps, content rating, privacy policy, test plan, licence, assets. Nothing is registered, uploaded or published. No screenshots exist.
+* Checks: `npm test` 218/218, `tsc` clean, `npm run build` (includes notices) passes, `npm run test:flow` 6/6 (jsdom, not visual QA).
+* Not done: AAB built, device tests, seeded upgrade test, Play App Signing decision, palette UI, PDF/EPUB.

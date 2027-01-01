@@ -1,3 +1,4 @@
+import { healthPermissionFacts } from '../lib/privacyFacts.ts'
 import { useEffect, useMemo, useState } from 'react'
 import { Activity, CheckCircle2, CircleAlert, HeartPulse, RefreshCw, Watch } from 'lucide-react'
 import { Button } from '../components/common.tsx'
@@ -374,8 +375,8 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
         <h2>What we ask for and why</h2>
         <ul>
           <li>
-            <strong>Health Connect read</strong> — steps, sleep, heart rate, hydration and exercise. Only the data types
-            you allow are read; nothing is uploaded.
+            <strong>Health Connect read</strong> — {healthPermissionFacts.map((f) => f.what.toLowerCase()).join(', ')}. Only
+            the types you allow are read; nothing is uploaded.
           </li>
           <li>
             <strong>Bluetooth</strong> — not requested. Daybloom does not pair with or reset your watch.
