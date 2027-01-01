@@ -299,17 +299,52 @@ export function mergeWearableRecords(existing: WearableRecord[], incoming: Weara
   }
   return { records: list, skipped }
 }
+// Metrics that are read as a measurement at a moment, not as an amount that
+// adds up across apps. Taking a sum of beats per minute would be meaningless.
+const pointMetrics = new Set(['heart-rate', 'resting-heart-rate', 'hrv', 'stress', 'spo2'])
+export const addsUp = (metric: string) => !pointMetrics.has(metric)
+
+// A day's value per metric is chosen by source priority, never by adding
+// overlapping windows together. Records from the same source that do not
+// overlap are summed for additive metrics; a point metric keeps its highest
+// priority reading and reports the others as held back.
 export function wearableDaily(records: WearableRecord[], metric: string, day: string) {
   const found = records.filter((r) => r.metric === metric && r.day === day)
   if (!found.length) return undefined
-  const total = found.reduce((a, r) => a + r.value, 0)
+  const order = metricPriority[metric] || metricPriority['steps']
+  const rank = (source: string) => {
+    const i = order.indexOf(source)
+    return i === -1 ? order.length : i
+  }
+  const ranked = [...found].sort((a, b) => rank(a.source) - rank(b.source))
+  const additive = addsUp(metric)
+  const used: WearableRecord[] = []
+  const held: WearableRecord[] = []
+  for (const rec of ranked) {
+    // Same source, non-overlapping windows: both count for steps and friends.
+    // A different source that covers the same time is held back, not added.
+    const clash = used.some((u) => overlaps(u, rec))
+    if (clash) held.push(rec)
+    else used.push(rec)
+  }
+  const value = used.reduce((a, r) => a + r.value, 0)
+  const picked = additive ? used : used.slice(0, 1)
+  const sources = [...new Set(picked.map((p) => p.source))]
+  const measured = additive ? picked : picked.slice(0, 1)
   return {
-    value: total,
-    unit: found[0].unit,
-    sources: [...new Set(found.map((f) => f.source))],
-    count: found.length,
-    // True when at least one contributing record had no real time window.
-    untimed: found.some((r) => !r.end),
+    value: additive ? value : (measured[0]?.value ?? value),
+    unit: (measured[0] ?? found[0]).unit,
+    sources,
+    // Every record that contributed, with its own source label kept explicit.
+    records: measured.map((r) => ({ id: r.id, source: r.source, value: r.value, start: r.start, end: r.end, device: r.device })),
+    count: measured.length,
+    // A reading that exists is never treated as an unknown, and a zero stays a
+    // real zero: `missing` is only true when nothing was recorded at all.
+    missing: false,
+    // Sources whose overlapping reading was set aside rather than summed.
+    heldBack: [...new Set(held.map((h) => h.source))],
+    // True when any contributing record carried no end time (a day total only).
+    untimed: measured.some((r) => !r.end),
   }
 }
 export function wearableTrend(records: WearableRecord[], metric: string, days: string[]) {

@@ -209,7 +209,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const enabled =
       !sample && !suspended && !welcome && alerts && status === 'connected' && data.limitReminders
     const limits = enabled
-      ? data.limits.filter((l) => l.pkg).map(({ pkg, minutes }) => ({ pkg, minutes }))
+      ? data.limits.filter((l) => l.pkg).map(({ id, pkg, minutes, days, windows, rule, cooldownMinutes, releasedUntil }) => ({
+          id,
+          pkg,
+          minutes,
+          days,
+          windows,
+          rule,
+          cooldownMinutes,
+          releasedUntil,
+        }))
       : []
     device?.limitWatch?.(JSON.stringify(limits))
   }, [alerts, status, data.limits, sample, suspended, welcome, data.limitReminders])

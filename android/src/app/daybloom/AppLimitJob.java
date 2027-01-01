@@ -35,6 +35,7 @@ public final class AppLimitJob extends JobService {
         JobScheduler scheduler=context.getSystemService(JobScheduler.class);
         if(scheduler==null)return;
         SharedPreferences p=prefs(context);
+        long now=System.currentTimeMillis();
         JSONArray parsed=new JSONArray(raw);
         if(parsed.length()==0||!ReminderReceiver.permitted(context)||!new ActivityReader(context).allowed()){
             if(p.contains("active")||scheduler.getPendingJob(ID)!=null){
@@ -46,11 +47,23 @@ public final class AppLimitJob extends JobService {
         }
         JSONArray limits=new JSONArray();
         for(int i=0;i<Math.min(200,parsed.length());i++){
-            JSONObject item=parsed.getJSONObject(i);
-            String pkg=item.getString("pkg");
-            int minutes=item.getInt("minutes");
-            if(pkg.length()<=450&&pkg.matches("[a-zA-Z0-9._]+")&&minutes>=0&&minutes<=1440)
-                limits.put(new JSONObject().put("pkg",pkg).put("minutes",minutes));
+            JSONObject item=parsed.optJSONObject(i);
+            if(item==null) continue;
+            String pkg=item.optString("pkg","");
+            int minutes=item.optInt("minutes",-1);
+            if(pkg.length()==0||pkg.length()>450||!pkg.matches("[a-zA-Z0-9._]+")||minutes<0||minutes>1440) continue;
+            JSONObject kept=new JSONObject().put("pkg",pkg).put("minutes",minutes);
+            String rule=item.optString("rule","remind");
+            if("block".equals(rule)||"nudge".equals(rule)) kept.put("rule",rule);
+            JSONArray days=item.optJSONArray("days");
+            if(days!=null&&days.length()>0) kept.put("days",days);
+            JSONArray windows=item.optJSONArray("windows");
+            if(windows!=null&&windows.length()>0) kept.put("windows",windows);
+            int cooldown=item.optInt("cooldownMinutes",0);
+            if(cooldown>0&&cooldown<=240) kept.put("cooldownMinutes",cooldown);
+            long releasedUntil=item.optLong("releasedUntil",0);
+            if(releasedUntil>0) kept.put("releasedUntil",Math.min(releasedUntil,now+24*60*60*1000L));
+            limits.put(kept);
         }
         if(limits.length()==0){configure(context,"[]");return;}
         p.edit().putString("active",limits.toString()).apply();
@@ -58,6 +71,36 @@ public final class AppLimitJob extends JobService {
         JobInfo job=new JobInfo.Builder(ID,new ComponentName(context,AppLimitJob.class))
                 .setPeriodic(15*60*1000L).build();
         if(scheduler.schedule(job)!=JobScheduler.RESULT_SUCCESS)throw new IllegalStateException("Scheduler unavailable");
+    }
+
+    private static final java.time.ZoneId ZONE=java.time.ZoneId.systemDefault();
+
+    /** True when the limit's weekday and time window include this moment. Local time. */
+    static boolean scheduled(JSONObject limit,long nowMs){
+        java.time.ZonedDateTime at=java.time.Instant.ofEpochMilli(nowMs).atZone(ZONE);
+        int weekday=at.getDayOfWeek().getValue()%7;
+        JSONArray days=limit.optJSONArray("days");
+        if(days!=null&&days.length()>0){
+            boolean day=false;
+            for(int i=0;i<days.length();i++) if(days.optInt(i,-1)==weekday) day=true;
+            if(!day) return false;
+        }
+        int minute=at.getHour()*60+at.getMinute();
+        JSONArray windows=limit.optJSONArray("windows");
+        if(windows==null||windows.length()==0) return true;
+        for(int i=0;i<windows.length();i++){
+            JSONObject w=windows.optJSONObject(i);
+            if(w==null) continue;
+            int from=w.optInt("from",-1);
+            int to=w.optInt("to",-1);
+            if(from>=0&&to>from&&minute>=from&&minute<to) return true;
+        }
+        return false;
+    }
+
+    /** A release the owner granted is honoured until its own timer ends. */
+    static boolean released(JSONObject limit,long nowMs){
+        return limit.optLong("releasedUntil",0) > nowMs;
     }
 
     @Override public boolean onStartJob(JobParameters params){
@@ -93,17 +136,26 @@ public final class AppLimitJob extends JobService {
                 ||!LocalDate.now().toString().equals(today)||!ReminderReceiver.permitted(this)
                 ||!new ActivityReader(this).allowed())return;
             JSONArray limits=new JSONArray(raw);
+            long now=System.currentTimeMillis();
             Set<String> sent=today.equals(p.getString("day",""))?new HashSet<>(p.getStringSet("sent",new HashSet<>())):new HashSet<>();
             int old=sent.size();
+            // The strongest rule any newly reached limit asks for, so the text can
+            // say what really happened instead of always promising a block.
+            String strongest="remind";
             for(int i=0;i<limits.length();i++){
                 JSONObject l=limits.getJSONObject(i);
                 String name=l.getString("pkg");
                 if(sent.contains(name))continue;
+                if(!scheduled(l,now)||released(l,now))continue;
                 for(int j=0;j<apps.length();j++){
                     JSONObject a=apps.getJSONObject(j);
                     int minutes=a.optInt("minutes",0);
                     if(name.equals(a.optString("pkg"))&&minutes>0&&minutes>=l.getInt("minutes")){
-                        sent.add(name);break;
+                        sent.add(name);
+                        String rule=l.optString("rule","remind");
+                        if("block".equals(rule))strongest="block";
+                        else if("nudge".equals(rule)&&!strongest.equals("block"))strongest="nudge";
+                        break;
                     }
                 }
             }
@@ -115,8 +167,10 @@ public final class AppLimitJob extends JobService {
             Intent open=new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("showScreen",true);
             PendingIntent tap=PendingIntent.getActivity(this,ID,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification n=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.notification)
-                     .setContentTitle("Time for a break?")
-                     .setContentText("You reached a daily app limit. Take a minute or review your time.")
+                     .setContentTitle("block".equals(strongest)?"App limit reached":"Time for a break?")
+                     .setContentText("block".equals(strongest)
+                             ?"An app limit whose schedule is active has been reached. Review your time or release it in Daybloom."
+                             :"You reached a daily app limit. Take a minute or review your time.")
                      .setVisibility(Notification.VISIBILITY_PRIVATE).setAutoCancel(true).setContentIntent(tap)
                      .setColor(0xff286745).setCategory(Notification.CATEGORY_REMINDER).build();
             nm.notify(ID,n);

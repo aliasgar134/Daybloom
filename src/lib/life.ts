@@ -281,6 +281,9 @@ export type ActionReceipt = {
   // so undoing a check-in or a habit tick restores the earlier value instead of
   // just deleting. Kept small and validated as a plain string.
   before?: string
+  // JSON snapshot of what this receipt itself wrote. Undo compares the current
+  // value with it and refuses to roll back an entry that was edited afterwards.
+  after?: string
 }
 export type ParsedPlan = {
   summary: string
@@ -763,7 +766,8 @@ export const validReceipt = (r: unknown): r is ActionReceipt =>
   (r.planId === undefined || (str(r.planId, 80) && !!r.planId)) &&
   (r.confirmationId === undefined || (str(r.confirmationId, 80) && !!r.confirmationId)) &&
   (r.target === undefined || (str(r.target, 120) && !!r.target)) &&
-  (r.before === undefined || str(r.before, 4000))
+  (r.before === undefined || str(r.before, 4000)) &&
+  (r.after === undefined || str(r.after, 4000))
 export const validParsed = (p: unknown): p is ParsedPlan =>
   plain(p) &&
   str(p.summary, 1000) &&

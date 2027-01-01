@@ -1690,3 +1690,18 @@ html.reduce-motion .skeleton {
 .recurring-card .note-list li {
   align-items: baseline;
 }
+
+/* ------------------------------------------------- wearables provenance --- */
+.wearable-table td .source-tag {
+  display: block;
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.wearable-table td .held-back {
+  display: block;
+  font-size: 0.62rem;
+  color: var(--accent-strong, var(--accent));
+  opacity: 0.85;
+}

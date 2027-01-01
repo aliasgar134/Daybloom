@@ -17,6 +17,9 @@ interface Device {
   schedule(payload: string): void
   appTimer?(pkg: string): void
   limitWatch?(payload: string): void
+  // What this phone can actually do about a limit rule. Absent means unknown,
+  // which is treated as warnings only.
+  limitSupport?(): { block?: boolean; nudge?: boolean }
   privateMode?(active: boolean): void
   saveFile(json: string): void
   saveTally?(csv: string): void
@@ -29,6 +32,14 @@ declare global {
   }
 }
 export const device = typeof window === 'undefined' ? undefined : window.Daybloom
+export function limitSupport(): { block: boolean; nudge: boolean } {
+  try {
+    const answer = device?.limitSupport?.()
+    return { block: answer?.block === true, nudge: answer?.nudge !== false && !!device }
+  } catch {
+    return { block: false, nudge: false }
+  }
+}
 export const healthSupported = device?.healthSupported?.() === true
 // Real, platform-reported permission list. Undefined means the bridge could not
 // answer, which is different from "no permissions granted".

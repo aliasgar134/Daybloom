@@ -354,6 +354,12 @@ public final class MainActivity extends Activity {
                 else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
             });
         }
+        /** What this phone can enforce. Blocking is never claimed from here: the
+         * job only reminds unless a block path exists, so the app shows a warning
+         * instead of promising a block it cannot apply. */
+        @JavascriptInterface public String limitSupport(){
+            return "{\"block\":false,\"nudge\":false}";
+        }
         @JavascriptInterface public void limitWatch(String raw){
             if(raw==null||raw.length()>120000)return;
             worker.execute(()->{

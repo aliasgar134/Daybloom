@@ -10,6 +10,9 @@ import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progr
 import { recordsFromHealthCapture, sleepRecordFromCapture } from '../src/lib/maintenance.ts'
 import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
 import { habitReminderOccurrences } from '../src/lib/device.ts'
+import { wearableDaily } from '../src/lib/maintenance.ts'
+import { limitActiveAt, limitDecision, scheduleText as limitScheduleText, validLimits } from '../src/lib/limits.ts'
+import { applyPlan, confirmationIdFor, parsePlan, resolvePlan, undoReceipts } from '../src/lib/assistantBrain.ts'
 import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
 import { createSeries } from '../src/lib/repetition.ts'
 import { makeTask } from '../src/lib/model.ts'
@@ -500,4 +503,129 @@ test('recurring series report their next dates from any day', () => {
   // Looking from the 12th, only the later dates remain.
   const later = dates.filter((d) => d >= '2027-01-12')
   assert.deepEqual(later, ['2027-01-17', '2027-01-24'])
+})
+
+test('undo leaves later edits and newer records alone', () => {
+  const data = emptyData()
+  data.health[today] = { steps: 900 }
+  data.growth.habits.push({
+    id: 'h3', name: 'Walk', kind: 'build', start: '2026-12-01', days: [0, 1, 2, 3, 4, 5, 6],
+    target: 1, unit: '', reason: '', entries: {}, pauses: [],
+  })
+  // Batch 1: a check-in that sets the mood and ticks the habit.
+  const plan = resolvePlan(parsePlan('I walked for 20 minutes and feel great', today), catalog(), data)
+  const applied = applyPlan(data, plan, today, catalog(), new Date('2027-01-01T18:00:00'), confirmationIdFor(plan))
+  assert.equal(applied.data.health[today].mood, 5)
+  assert.ok((applied.data.growth.habits[0].entries[today]?.value ?? 0) >= 1)
+  const receipt = applied.receipts.find((r) => r.kind === 'checkin')
+  assert.ok(receipt?.after, 'the receipt remembers what it wrote')
+
+  // The user then edits the check-in by hand (a manual mood change) and adds a
+  // second habit tick after the batch.
+  const edited = {
+    ...applied.data,
+    health: { ...applied.data.health, [today]: { ...applied.data.health[today], mood: 2 } },
+  }
+  const undone = undoReceipts(edited, applied.receipts)
+  assert.equal(undone.health[today].mood, 2, 'the later manual mood is never overwritten')
+  assert.equal(undone.health[today].steps, 900)
+
+  // A batch whose value is untouched still restores exactly as before.
+  const clean = undoReceipts(applied.data, applied.receipts)
+  assert.equal(clean.health[today].mood, undefined, 'an untouched check-in is restored')
+  assert.equal(clean.growth.habits[0].entries[today], undefined, 'an untouched habit tick is restored')
+})
+
+test('undo of an earlier receipt cannot remove a newer record', () => {
+  const data = emptyData()
+  const plan = resolvePlan(parsePlan('spent 50 rupees on auto', today), catalog(), data)
+  const first = applyPlan(data, plan, today, catalog(), new Date('2027-01-01T18:00:00'), confirmationIdFor(plan))
+  assert.equal(first.receipts.length, 1)
+  const second = applyPlan(first.data, plan, today, catalog(), new Date('2027-01-01T18:05:00'), confirmationIdFor(plan))
+  assert.equal(second.data.ledger.entries.length, 2, 'two deliberate expenses are both kept')
+  // Undoing only the first must leave the second expense untouched.
+  const undone = undoReceipts(second.data, first.receipts)
+  assert.equal(undone.ledger.entries.length, 1)
+  assert.equal(undone.ledger.entries[0].id, second.data.ledger.entries[1].id, 'the newer expense is the survivor')
+})
+
+test('wearable totals use source priority and never sum beats per minute', () => {
+  const watch = { id: 'w1', source: 'honor', metric: 'steps', day: '2027-01-01', start: '2027-01-01T08:00:00', end: '2027-01-01T09:00:00', value: 4000, unit: 'steps' }
+  const phone = { id: 'p1', source: 'health-connect', metric: 'steps', day: '2027-01-01', start: '2027-01-01T08:00:00', end: '2027-01-01T09:00:00', value: 3800, unit: 'steps' }
+  const evening = { id: 'w2', source: 'honor', metric: 'steps', day: '2027-01-01', start: '2027-01-01T18:00:00', end: '2027-01-01T19:00:00', value: 1500, unit: 'steps' }
+  const day = wearableDaily([phone, watch, evening], 'steps', '2027-01-01')!
+  assert.equal(day.value, 5500, 'the watch window wins over the phone for the overlapping hour, then the evening adds')
+  assert.deepEqual(day.sources, ['honor'])
+  assert.deepEqual(day.heldBack, ['health-connect'])
+  assert.equal(day.missing, false)
+
+  const hrvA = { id: 'a', source: 'honor', metric: 'heart-rate', day: '2027-01-01', start: '2027-01-01T08:00:00', end: '2027-01-01T08:01:00', value: 72, unit: 'bpm' }
+  const hrvB = { id: 'b', source: 'honor', metric: 'heart-rate', day: '2027-01-01', start: '2027-01-01T08:00:00', end: '2027-01-01T09:01:00', value: 70, unit: 'bpm' }
+  const bpm = wearableDaily([hrvA, hrvB], 'heart-rate', '2027-01-01')!
+  assert.equal(bpm.value, 72, 'a heart rate is a reading, not 142 bpm')
+  assert.equal(wearableDaily([], 'steps', '2027-01-01'), undefined, 'no data stays missing, never zero')
+  const zero = wearableDaily([{ ...watch, value: 0, id: 'z' }], 'steps', '2027-01-01')!
+  assert.equal(zero.value, 0)
+  assert.equal(zero.missing, false, 'a real zero is not treated as missing')
+  const untimed = wearableDaily([{ id: 'u', source: 'honor', metric: 'steps', day: '2027-01-01', start: '2027-01-01T00:00:00', value: 1200, unit: 'steps' }], 'steps', '2027-01-01')!
+  assert.equal(untimed.untimed, true, 'a day total with no end time is flagged as untimed')
+})
+
+test('a limit schedule only applies on its own days and hours', () => {
+  const limit = {
+    id: 'l1', name: 'Instagram', pkg: 'com.instagram.android', minutes: 30,
+    days: [1, 2, 3, 4, 5], windows: [{ from: 9 * 60, to: 18 * 60 }], rule: 'block' as const,
+  }
+  assert.equal(limitActiveAt(limit, new Date('2027-01-04T10:00:00')), true, 'Monday 10:00 is inside')
+  assert.equal(limitActiveAt(limit, new Date('2027-01-04T19:00:00')), false, 'Monday evening is outside')
+  assert.equal(limitActiveAt(limit, new Date('2027-01-03T10:00:00')), false, 'Sunday is not a selected day')
+  const overnight = { ...limit, windows: [{ from: 22 * 60, to: 1440 }] }
+  assert.equal(limitActiveAt(overnight, new Date('2027-01-04T23:30:00')), true)
+  assert.equal(limitActiveAt(overnight, new Date('2027-01-04T21:59:00')), false)
+  const everyDay = { id: 'l2', name: 'YouTube', minutes: 20 }
+  assert.equal(limitActiveAt(everyDay, new Date('2027-01-03T03:00:00')), true, 'no schedule means always')
+  assert.equal(limitScheduleText(everyDay), 'Every day · All day')
+})
+
+test('a rule never claims more than the phone can enforce', () => {
+  const limit = { id: 'l1', name: 'Instagram', pkg: 'com.instagram.android', minutes: 30, rule: 'block' as const }
+  const usage = { minutes: 45, source: 'device' as const, apps: [{ name: 'Instagram', pkg: 'com.instagram.android', minutes: 45 }] }
+  const unsupported = limitDecision(limit, usage, { block: false, nudge: false }, Date.parse('2027-01-04T12:00:00'))
+  assert.equal(unsupported.enforced, 'remind', 'the block is shown as a warning when it cannot run')
+  assert.equal(unsupported.degraded, true)
+  assert.equal(unsupported.state, 'over')
+  const supported = limitDecision(limit, usage, { block: true, nudge: true }, Date.parse('2027-01-04T12:00:00'))
+  assert.equal(supported.enforced, 'block')
+  assert.equal(supported.degraded, false)
+  // Outside the schedule nothing fires even when over the limit.
+  const scheduledLimit = { ...limit, windows: [{ from: 18 * 60, to: 22 * 60 }] }
+  const outside = limitDecision(scheduledLimit, usage, { block: true, nudge: true }, Date.parse('2027-01-04T12:00:00'))
+  assert.equal(outside.state, 'off')
+})
+
+test('an owner release expires by itself and a cooldown sticks after passing the limit', () => {
+  const now = Date.parse('2027-01-04T12:00:00')
+  const limit = { id: 'l1', name: 'Instagram', pkg: 'com.instagram.android', minutes: 30, rule: 'block' as const, cooldownMinutes: 15 }
+  const usage = { minutes: 45, source: 'device' as const, apps: [{ name: 'Instagram', pkg: 'com.instagram.android', minutes: 45 }] }
+  const support = { block: true, nudge: true }
+  const released = limitDecision({ ...limit, releasedUntil: now + 5 * 60_000 }, usage, support, now)
+  assert.equal(released.state, 'released')
+  const after = limitDecision({ ...limit, releasedUntil: now - 1 }, usage, support, now)
+  assert.notEqual(after.state, 'released', 'a release ends on its own and the rule returns')
+  const fresh = { ...usage, updatedAt: now - 2 * 60_000 }
+  assert.equal(limitDecision(limit, fresh, support, now).state, 'cooldown', 'a cooldown holds right after the limit')
+  const settled = { ...usage, updatedAt: now - 40 * 60_000 }
+  assert.equal(limitDecision(limit, settled, support, now).state, 'over')
+})
+
+test('limit schema rejects unknown rules and impossible windows', () => {
+  const base = { id: 'l1', name: 'Instagram', pkg: 'com.instagram.android', minutes: 30 }
+  assert.equal(validLimits([base]), true)
+  assert.equal(validLimits([{ ...base, rule: 'hide' }]), false)
+  assert.equal(validLimits([{ ...base, windows: [{ from: 600, to: 600 }] }]), false)
+  assert.equal(validLimits([{ ...base, windows: [{ from: 0, to: 1441 }] }]), false)
+  assert.equal(validLimits([{ ...base, days: [7] }]), false)
+  assert.equal(validLimits([{ ...base, cooldownMinutes: 999 }]), false)
+  assert.equal(validLimits([{ ...base, releasedUntil: -5 }]), false)
+  assert.equal(validLimits([{ ...base, releasedUntil: 1735689600000 }]), true)
 })

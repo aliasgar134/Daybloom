@@ -643,6 +643,17 @@ export function applyPlan(
   // so undo can put the previous check-in or habit value back.
   const healthBefore = new Map<string, unknown>()
   const habitBefore = new Map<string, unknown>()
+  // Stamp the value this receipt actually wrote, so a later undo can tell
+  // whether anything has been edited since.
+  const markAfter = (receipt: ActionReceipt, day: string, habitId?: string) => {
+    if (habitId) {
+      const habit = data.growth.habits.find((h) => h.id === habitId)
+      receipt.after = JSON.stringify({ habit: { id: habitId, entry: habit?.entries[day] ?? null } }).slice(0, 4000)
+    } else {
+      receipt.after = JSON.stringify({ health: data.health[day] ?? null }).slice(0, 4000)
+    }
+    return receipt
+  }
   const snapshot = (day: string, habitId?: string) => {
     if (!healthBefore.has(day)) healthBefore.set(day, input.health[day] ? { ...input.health[day] } : null)
     if (habitId && !habitBefore.has(habitId + '|' + day)) {
@@ -752,7 +763,9 @@ export function applyPlan(
       const before = snapshot(eventDay)
       life = { ...life, sleep: { ...life.sleep, [eventDay]: [...(life.sleep[eventDay] ?? []), record] } }
       data.health = { ...data.health, [eventDay]: { ...data.health[eventDay], sleep: event.minutes } }
-      receipts.push({ ...receiptFor(event, eventDay, 'sleep', event.label, confirmationId, 'sleep:' + recordId, stamp), before })
+      receipts.push(
+        markAfter({ ...receiptFor(event, eventDay, 'sleep', event.label, confirmationId, 'sleep:' + recordId, stamp), before }, eventDay),
+      )
     } else if (event.kind === 'habit-done' && event.habitId) {
       const habit = data.growth.habits.find((h) => h.id === event.habitId)
       if (!habit) {
@@ -763,10 +776,16 @@ export function applyPlan(
       const value = event.habitValue ?? (habit.kind === 'count' ? habit.target : 1)
       const updated = logHabit(habit, eventDay, { value })
       data.growth = { ...data.growth, habits: data.growth.habits.map((h) => (h.id === habit.id ? updated : h)) }
-      receipts.push({
-        ...receiptFor(event, eventDay, 'habit-done', `${habit.name} · ${eventDay}`, confirmationId, 'habit:' + habit.id + ':' + eventDay, stamp),
-        before,
-      })
+      receipts.push(
+        markAfter(
+          {
+            ...receiptFor(event, eventDay, 'habit-done', `${habit.name} · ${eventDay}`, confirmationId, 'habit:' + habit.id + ':' + eventDay, stamp),
+            before,
+          },
+          eventDay,
+          habit.id,
+        ),
+      )
     } else if (event.kind === 'focus' && event.minutes) {
       data.timer = { seconds: event.minutes * 60, endsAt: null, remaining: event.minutes * 60 }
       receipts.push(receiptFor(event, eventDay, 'focus', event.label, confirmationId, undefined, stamp))
@@ -800,7 +819,9 @@ export function applyPlan(
       data.health = { ...data.health, [eventDay]: patch }
       if (changed) {
         const before = snapshot(eventDay)
-        receipts.push({ ...receiptFor(event, eventDay, 'checkin', event.label, confirmationId, 'checkin:' + eventDay, stamp), before })
+        receipts.push(
+          markAfter({ ...receiptFor(event, eventDay, 'checkin', event.label, confirmationId, 'checkin:' + eventDay, stamp), before }, eventDay),
+        )
       } else skipped++
     } else if (event.kind === 'urge') {
       const urgeId = newId()
@@ -900,6 +921,11 @@ function countRecords(data: Data, life: LifeData) {
 // Undo a batch of applied receipts. Each receipt names the exact record it
 // created, so undo removes that record and leaves anything else alone — even a
 // second identical record saved in a different confirmation.
+// Undoing a batch must never roll back work done after that batch. Each receipt
+// stores the value it wrote (`after`) next to the value it replaced (`before`).
+// A restore only happens while the stored value still equals what the receipt
+// wrote; once anything has been edited since, that value is left alone and the
+// record the receipt created (if any) is still removed by its target id only.
 export function undoReceipts(data: Data, receipts: ActionReceipt[]): Data {
   const byTarget = new Map<string, string[]>()
   const ids = new Set<string>()
@@ -934,7 +960,8 @@ export function undoReceipts(data: Data, receipts: ActionReceipt[]): Data {
       })),
     }
   }
-  // Put back the values that existed before this batch touched them.
+  // Put back the values that existed before this batch touched them, but only
+  // where the value is still exactly what this batch wrote.
   const health = { ...data.health }
   const habits = data.growth.habits.map((h) => ({ ...h }))
   let touched = false
@@ -946,19 +973,38 @@ export function undoReceipts(data: Data, receipts: ActionReceipt[]): Data {
     } catch {
       continue
     }
+    let wrote: { health?: unknown; habit?: { id: string; entry: unknown } } | undefined
+    if (r.after) {
+      try {
+        wrote = JSON.parse(r.after) as typeof wrote
+      } catch {
+        wrote = undefined
+      }
+    }
+    const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
     if (parsed?.health !== undefined) {
-      if (parsed.health === null) delete health[r.day]
-      else health[r.day] = parsed.health as (typeof health)[string]
-      touched = true
+      // No `after` snapshot (an older receipt): refuse to restore once the day
+      // holds anything beyond the value this receipt recorded as before.
+      const current = health[r.day] ?? null
+      const untouched = wrote ? same(current, wrote.health) : same(current, parsed.health)
+      if (untouched) {
+        if (parsed.health === null) delete health[r.day]
+        else health[r.day] = parsed.health as (typeof health)[string]
+        touched = true
+      }
     }
     if (parsed?.habit) {
       const habit = habits.find((h) => h.id === parsed!.habit!.id)
       if (habit) {
         const entries = { ...habit.entries }
-        if (parsed.habit.entry === null) delete entries[r.day]
-        else entries[r.day] = parsed.habit.entry as (typeof entries)[string]
-        habit.entries = entries
-        touched = true
+        const current = entries[r.day] ?? null
+        const untouched = wrote ? same(current, wrote.habit?.entry) : same(current, parsed.habit.entry)
+        if (untouched) {
+          if (parsed.habit.entry === null) delete entries[r.day]
+          else entries[r.day] = parsed.habit.entry as (typeof entries)[string]
+          habit.entries = entries
+          touched = true
+        }
       }
     }
   }

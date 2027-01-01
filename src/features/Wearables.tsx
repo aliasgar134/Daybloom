@@ -324,7 +324,25 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
                     {wearableMetrics.slice(0, 6).map((m) => {
                       const point = wearableTrend(wearables.records, m, [d])[0]
                       return (
-                        <td key={m}>{point.value === undefined ? <span className="unavailable">unavailable</span> : `${Math.round(point.value * 10) / 10}`}</td>
+                        <td key={m}>
+                          {point.value === undefined ? (
+                            <span className="unavailable">unavailable</span>
+                          ) : (
+                            <>
+                              {Math.round(point.value * 10) / 10}
+                              {point.sources?.length ? (
+                                <small className="source-tag" title={`From ${point.sources.join(', ')}`}>
+                                  {point.sources.join('+')}
+                                </small>
+                              ) : null}
+                              {point.heldBack?.length ? (
+                                <small className="held-back" title={`Overlapping readings from ${point.heldBack.join(', ')} were set aside, not added`}>
+                                  {point.heldBack.length} set aside
+                                </small>
+                              ) : null}
+                            </>
+                          )}
+                        </td>
                       )
                     })}
                   </tr>
@@ -334,10 +352,12 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
           </div>
         )}
         <p className="hint small">
-          Duplicate windows from two devices are merged by source priority so steps are not counted twice. A day total
-          is kept as the day you read it and is never merged into another source&rsquo;s window. Watch estimates are not
-          clinical measurements. A value with no time window was reported as a day total only; no time of day is
-          assumed for it.
+          Overlapping windows from two devices are resolved by source priority, so steps are never added twice. Each value
+          keeps the source it came from, and an overlapping reading that was set aside is counted and named rather than
+          folded into the total. Heart rate, resting heart rate, HRV, stress and SpO2 are readings at a moment: the highest
+          priority reading is shown and never summed. A day total is kept as the day you read it and is never merged into
+          another source&rsquo;s window. Watch estimates are not clinical measurements. A value with no time window was
+          reported as a day total only; no time of day is assumed for it.
         </p>
       </section>
 

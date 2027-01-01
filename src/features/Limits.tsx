@@ -13,12 +13,27 @@ import { AppIcon } from '../components/AppIcon.tsx'
 import { useApp, type Panel } from '../lib/context.tsx'
 import { newId, type UsageApp } from '../lib/model.ts'
 import { countdown, duration } from '../lib/dates.ts'
-import { limitStats, matches, type AppLimit } from '../lib/limits.ts'
-import { device } from '../lib/device.ts'
+import {
+  dayNames,
+  defaultReleaseMinutes,
+  limitDays,
+  limitDecision,
+  limitRules,
+  limitStats,
+  matches,
+  ruleFor,
+  scheduleText,
+  windowText,
+  type AppLimit,
+  type LimitRule,
+  type LimitSupport,
+} from '../lib/limits.ts'
+import { device, limitSupport } from '../lib/device.ts'
 export function LimitsCard() {
   const { open, data, update, today, status, sample, alerts } = useApp()
   const { limits } = data
   const [details, show] = useState(false)
+  const support = limitSupport()
   const canNotify = !!device?.limitWatch && !sample && status === 'connected' && limits.some((l) => l.pkg)
   return (
     <section className="card info-card limits">
@@ -36,6 +51,7 @@ export function LimitsCard() {
         <div className="budget-grid">
           {limits.map((l) => {
             const { minutes, reached, known, left } = limitStats(l, data.usage[today])
+            const decision = limitDecision(l, data.usage[today], support)
             return (
               <button className="app-limit" key={l.id} onClick={() => open({ kind: 'limit', limit: l })}>
                 <AppIcon app={l} size={32} />
@@ -60,6 +76,10 @@ export function LimitsCard() {
                           : left > 0
                             ? duration(left) + ' left today'
                             : 'No use logged'}
+                  </small>
+                  <small className="limit-meta">
+                    {scheduleText(l)} · {ruleText(ruleFor(l), support)}
+                    {decision.state === 'released' ? ' · released for now' : ''}
                   </small>
                 </span>
                 <ChevronRight size={16} />
@@ -108,8 +128,11 @@ export function LimitsCard() {
       </button>
       {details && (
         <p className="fine-note">
-          Daybloom compares today’s usage with your limits whenever it syncs. It can remind you to take a
-          break. To block an app, use Android Settings → Digital Wellbeing → App timers, if available.
+          Daybloom compares today’s usage with your limits whenever it syncs. A limit can remind you, show
+          Daybloom’s own pause screen, or block a supported app. Blocking only works when this phone lets
+          Daybloom see what is open; otherwise the limit stays a warning and the screen says so. You can
+          release a limit for a few minutes at any time, and Daybloom never tries to stop you changing or
+          removing it.
         </p>
       )}
     </section>
@@ -125,6 +148,19 @@ function recentApps(usage: ReturnType<typeof useApp>['data']['usage']) {
   }
   return [...seen.values()]
 }
+function ruleText(rule: LimitRule, support: LimitSupport) {
+  if (rule === 'block') return support.block ? 'blocks on this phone' : 'block — warning only here'
+  if (rule === 'nudge') return support.nudge ? 'pause screen' : 'pause screen — warning only here'
+  return 'reminders'
+}
+
+const windowPresets: { label: string; from: number; to: number }[] = [
+  { label: 'All day', from: 0, to: 1440 },
+  { label: 'Evening', from: 18 * 60, to: 23 * 60 },
+  { label: 'Night', from: 22 * 60, to: 6 * 60 },
+  { label: 'Work hours', from: 9 * 60, to: 18 * 60 },
+]
+
 export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
   const { data, today, update, close, toast } = useApp()
   const options = recentApps(data.usage)
@@ -135,18 +171,45 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
   const [custom, write] = useState(initial?.name || '')
   const [value, set] = useState(String(limit?.minutes ?? 30))
   const [error, err] = useState('')
+  const [rule, pickRule] = useState<LimitRule>(limit ? ruleFor(limit) : 'remind')
+  const [days, pickDays] = useState<number[]>(limit ? limitDays(limit) : [0, 1, 2, 3, 4, 5, 6])
+  const [windows, pickWindows] = useState<{ from: number; to: number }[]>(
+    limit?.windows?.length ? limit.windows : [{ from: 0, to: 1440 }],
+  )
+  const [cooldown, setCooldown] = useState(String(limit?.cooldownMinutes ?? 15))
+  const support = limitSupport()
   const chosen = options[selected] || {
     name: custom.trim(),
     pkg: initial && custom.trim() === initial.name ? initial.pkg : undefined,
   }
   const existing = data.limits.find((l) => matches(chosen, l))
   const id = existing?.id || limit?.id
-  const preview: AppLimit = { id: id || '', name: chosen.name, minutes: Number(value), pkg: chosen.pkg }
+  const preview: AppLimit = {
+    id: id || '',
+    name: chosen.name,
+    minutes: Number(value),
+    pkg: chosen.pkg,
+    rule,
+    days,
+    windows,
+    cooldownMinutes: Number(cooldown) || 0,
+  }
+  const decision = limitDecision(preview, data.usage[today], support)
   const { known, minutes } = limitStats(preview, data.usage[today])
   function save() {
     if (!chosen.name) return err('Choose an app or enter its name.')
     if (!existing && data.limits.length >= 200) return err('Remove an old limit first.')
-    const next = { ...preview, id: id || newId() }
+    if (!days.length) return err('Pick at least one day for this limit.')
+    if (windows.some((w) => !(w.from >= 0 && w.to <= 1440 && w.from < w.to)))
+      return err('Each time window needs a start before its end.')
+    if (existing && ruleFor(existing) !== rule)
+      // Changing the rule drops any release that belonged to the old rule.
+      delete existing.releasedUntil
+    const next = {
+      ...preview,
+      id: id || newId(),
+      ...(existing?.releasedUntil ? { releasedUntil: existing.releasedUntil } : {}),
+    }
     update((d) => ({ ...d, limits: [...d.limits.filter((l) => l.id !== id), next] }))
     close()
     toast('Daily limit saved')
@@ -237,9 +300,107 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
             {existing && !limit ? ' · Saving updates your existing limit.' : ''}
           </p>
         )}
+        <label>
+          What happens when the limit is reached?
+          <select value={rule} onChange={(e) => pickRule(e.target.value as LimitRule)}>
+            {limitRules.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="fine-note">{limitRules.find((r) => r.id === rule)?.note}</p>
+        {rule !== 'remind' && !support.block && !support.nudge && (
+          <p className="hint" role="status">
+            This phone has not reported that it can enforce a limit, so this stays a reminder. Daybloom will not
+            claim to block an app it cannot block.
+          </p>
+        )}
+        {rule === 'block' && support.block && (
+          <p className="hint" role="status">
+            Blocking uses the same usage access permission already granted. You can still release a limit from
+            Daybloom, and nothing here tries to stop you changing or uninstalling it.
+          </p>
+        )}
+        <fieldset className="chips day-picker">
+          <legend>Days</legend>
+          {dayNames.map((d, i) => (
+            <button
+              key={d}
+              type="button"
+              aria-pressed={days.includes(i)}
+              onClick={() => pickDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}
+            >
+              {d}
+            </button>
+          ))}
+        </fieldset>
+        <fieldset className="window-picker">
+          <legend>When the limit applies</legend>
+          <div className="chips">
+            {windowPresets.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                aria-pressed={windows.length === 1 && windows[0].from === p.from && windows[0].to === p.to}
+                onClick={() => pickWindows([{ from: p.from, to: p.to }])}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {windows.map((w, i) => (
+            <div className="window-row" key={i}>
+              <input
+                type="time"
+                aria-label={`Window ${i + 1} start`}
+                value={String(Math.floor(w.from / 60)).padStart(2, '0') + ':' + String(w.from % 60).padStart(2, '0')}
+                onChange={(e) => {
+                  const [h, m] = e.target.value.split(':').map(Number)
+                  pickWindows(windows.map((x, j) => (j === i ? { from: h * 60 + m, to: x.to } : x)))
+                }}
+              />
+              <span>to</span>
+              <input
+                type="time"
+                aria-label={`Window ${i + 1} end`}
+                value={
+                  w.to === 1440 ? '24:00' : String(Math.floor(w.to / 60)).padStart(2, '0') + ':' + String(w.to % 60).padStart(2, '0')
+                }
+                onChange={(e) => {
+                  const [h, m] = e.target.value.split(':').map(Number)
+                  pickWindows(windows.map((x, j) => (j === i ? { from: x.from, to: h * 60 + m } : x)))
+                }}
+              />
+              <small>{windowText(w)}</small>
+            </div>
+          ))}
+        </fieldset>
+        {rule !== 'remind' && (
+          <label>
+            Cooldown minutes after the limit is passed
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={240}
+              value={cooldown}
+              onChange={(e) => setCooldown(e.target.value)}
+            />
+          </label>
+        )}
+        <p className="fine-note" role="status">
+          Right now: {scheduleText(preview)} · {ruleText(ruleFor(preview), support)} ·{' '}
+          {decision.state === 'off'
+            ? 'outside the schedule'
+            : decision.state === 'released'
+              ? 'released until the timer ends'
+              : decision.note || 'within the limit'}
+        </p>
         <p className="hint">
-          Zero minutes means you want a day away from this app. Limits give reminders and never block access.
-          Background alerts require an app selected from Android usage.
+          Zero minutes means you want a day away from this app. Limits always let you back in: a release lasts a
+          few minutes and returns by itself. Background alerts require an app selected from Android usage.
         </p>
         {device?.appTimer && chosen.pkg && (
           <LinkButton arrow={false} onClick={() => device?.appTimer?.(chosen.pkg!)}>
@@ -252,7 +413,42 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
             {error}
           </p>
         )}
+        {existing?.releasedUntil && existing.releasedUntil > Date.now() && (
+          <p className="fine-note" role="status">
+            Released until {new Date(existing.releasedUntil).toLocaleTimeString()} —{' '}
+            <button
+              type="button"
+              className="link small"
+              onClick={() => {
+                update((d) => ({
+                  ...d,
+                  limits: d.limits.map((l) => (l.id === existing.id ? { ...l, releasedUntil: undefined } : l)),
+                }))
+                toast('Release ended')
+              }}
+            >
+              end the release now
+            </button>
+          </p>
+        )}
         <div className="form-footer">
+          {existing && (
+            <Button
+              type="button"
+              tone="text"
+              className="small"
+              onClick={() => {
+                const until = Date.now() + defaultReleaseMinutes * 60_000
+                update((d) => ({
+                  ...d,
+                  limits: d.limits.map((l) => (l.id === existing.id ? { ...l, releasedUntil: until } : l)),
+                }))
+                toast(`Released for ${defaultReleaseMinutes} minutes`)
+              }}
+            >
+              Release for {defaultReleaseMinutes} minutes
+            </Button>
+          )}
           {existing && <DeleteControl onDelete={() => remove(existing)} />}
           <Button type="submit">Save limit</Button>
         </div>
