@@ -72,8 +72,18 @@ Ported (behaviour only, into `src/lib/growth.ts`):
 * reminder time + snooze choices as data (`Habit.reminder`), expanded to the
   next seven days for Android one-shot alarms.
 
+Round 5 added the habit behaviour from the same checkout, rewritten in
+`src/lib/streak.ts` and surfaced in `src/features/HabitStats.tsx`:
+
+* `CompletionOps`-style `toggleToday`, `setStep` (checklist steps stored as a
+  fraction of the steps needed) and `addProgress` for quantitative habits;
+* `strength()` (90-day window, 12-day half-life, partial quantitative credit,
+  skips off/pause/unscheduled days) and `consistency()`;
+* `quantBuckets()` for week/month/year with future columns kept, `quantTotals()`,
+  `yearHeat()` (52-week grid), `avoidMonth()`, `weekTallies()`, `quantProgress()`.
+
 Not taken: Streak's Flutter widgets, its theme, its onboarding, its Room
-schema.
+schema, cover images, daily-cost totals and cloud sync.
 
 ### Tiqo
 
@@ -91,9 +101,21 @@ Ported (behaviour only):
 * gap-fill flashcards generated from a note and an update rule for review
   grades (0–3) in `reviewCard`, `dueCards`.
 
+Round 5 added, from the same checkout:
+
+* `src/lib/ics.ts` — a rewrite of `lib/logic/ics.dart`: line unfolding,
+  VEVENT sub-block skipping, `parseIcsDate`, DURATION fallback, RRULE map,
+  RECURRENCE-ID moves, `expandIcs` (DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL,
+  COUNT, UNTIL, BYDAY, BYMONTHDAY, EXDATE, iteration guard) and `exportIcs`;
+* `src/lib/icsImport.ts` — preview, window and duplicate-aware import planner;
+* `src/lib/noteHtml.ts` — a rewrite of `note_html.dart`/`note_table.dart`/
+  `note_gaps.dart`/`note_refs.dart` producing structured blocks instead of an
+  HTML string, rendered by `src/features/NoteRender.tsx` with no `innerHTML`;
+* saved Plan view/filter, section grouping and `reorderTask` (stored `rank`).
+
 Not taken: Tiqo's canvas, graph view, EPUB/PDF reader, Obsidian/Notion import,
-sync service, translations. These are listed as **missing** in
-`docs/FEATURE_PARITY.md`.
+sync service, translations, note inks/columns, books and the `tiqo-kind:`
+reference syntax. These are listed as **missing** in `docs/FEATURE_PARITY.md`.
 
 ### curbox-android
 
