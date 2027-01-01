@@ -91,7 +91,7 @@ Read: `README.md`, `ROADMAP.md`, task/quick-add parsing, task statuses and
 dependencies, the Eisenhower view, notes vault and flashcard code, the study
 and timetable screens.
 
-Ported (behaviour only):
+Ported (source-level for the modules named below; behaviour-level for the rest):
 
 * `quickParse()` — inline times ("at 10:00"), dates ("on 2027-01-02",
   "tomorrow", "friday"), priorities, `#tags`, `!` flags;
@@ -101,7 +101,7 @@ Ported (behaviour only):
 * gap-fill flashcards generated from a note and an update rule for review
   grades (0–3) in `reviewCard`, `dueCards`.
 
-Round 5 added, from the same checkout:
+Round 5 added these as source-level ports from the same checkout (each file header cites `Tiqotiqo/Tiqo @ 96a1ae6`, GPL-3.0-only):
 
 * `src/lib/ics.ts` — a rewrite of `lib/logic/ics.dart`: line unfolding,
   VEVENT sub-block skipping, `parseIcsDate`, DURATION fallback, RRULE map,

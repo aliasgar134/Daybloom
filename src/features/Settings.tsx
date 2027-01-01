@@ -646,8 +646,9 @@ export function LegalSheet() {
         <h3>Further upstream projects</h3>
         <ul>
           <li>
-            <strong>Tiqo</strong> by Tiqotiqo — GPL-3.0-only. Quick-add tokens, subtasks, dependencies, quadrants, note links
-            and spaced-repetition cards follow Tiqo’s behaviour. Daybloom is not based on Tiqo.
+            <strong>Based on Tiqo</strong> by Tiqotiqo — GPL-3.0-only (pinned revision 96a1ae6e). The calendar interchange
+            (ICS import and export) and the note Markdown model are source-level ports adapted to TypeScript. Quick-add
+            tokens, subtasks, dependencies, quadrants, note links and spaced-repetition cards follow Tiqo’s behaviour.
           </li>
           <li>
             <strong>curbox-android</strong> by curbox-app — GPL-3.0-only. Studied for digital-wellbeing behaviour; no source

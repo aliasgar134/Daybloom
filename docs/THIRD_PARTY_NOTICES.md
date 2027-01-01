@@ -23,8 +23,10 @@ If you distribute an APK built from this branch you must:
 | --- | --- | --- | --- | --- |
 | Streak | InlitX | GPL-3.0-only + additional §7(b) attribution | `d56a9792` | Based on Streak by InlitX — habit behaviour |
 | GymMane | InlitX | GPL-3.0-only + additional §7(b) attribution | `49eb6b75` | Based on GymMane by InlitX — nutrition/portion/macro concepts (non-gym) |
-| Tiqo | Tiqotiqo | GPL-3.0-only | `96a1ae6e` | Behaviour reference only; not a base |
+| Tiqo | Tiqotiqo | GPL-3.0-only | `96a1ae6e` | **Based on Tiqo** — source-level ports of the calendar interchange (`lib/logic/ics.dart`) and note Markdown (`note_html`, `note_table`, `note_gaps`, `note_refs`), plus behaviour ports. Not a base app. See `docs/SOURCE_AUDIT.md`. |
 | curbox-android | curbox-app | GPL-3.0-only | `aadf3ee0` | Studied; no code copied |
+
+Distribution licence decision: pending with the owner; these notices do not decide it.
 
 Licence texts: `docs/upstream/streak-LICENSE.txt`,
 `docs/upstream/streak-ADDITIONAL_TERMS.md`,
