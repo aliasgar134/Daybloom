@@ -129,11 +129,11 @@ final class HealthReader {
             }
             if(allowed(context,Metric.ACTIVE_CALORIES.permission)){
                 h.total("activeCalories",range.dayStart,range.dayEnd,ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
-                    energy->HealthWindow.kilocalories(energy.getInKilocalories()));
+                    energy->HealthWindow.kilocalories(energy.getInCalories()));
             }
             if(allowed(context,Metric.TOTAL_CALORIES.permission)){
-                h.total("totalCalories",range.dayStart,range.dayEnd,TotalCaloriesBurnedRecord.TOTAL_CALORIES_BURNED_TOTAL,
-                    energy->HealthWindow.kilocalories(energy.getInKilocalories()));
+                h.total("totalCalories",range.dayStart,range.dayEnd,TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                    energy->HealthWindow.kilocalories(energy.getInCalories()));
             }
             if(allowed(context,Metric.DISTANCE.permission)){
                 h.total("distance",range.dayStart,range.dayEnd,DistanceRecord.DISTANCE_TOTAL,
@@ -147,11 +147,11 @@ final class HealthReader {
             }
             if(allowed(context,Metric.RESTING_HEART_RATE.permission)){
                 h.averageSample(context,range,"restingHeartRate",RestingHeartRateRecord.class,
-                    record->record.getBeatsPerMinute());
+                    record->(int)Math.round(record.getBeatsPerMinute()));
             }
             if(allowed(context,Metric.HRV.permission)){
                 h.averageSample(context,range,"hrv",HeartRateVariabilityRmssdRecord.class,
-                    record->record.getHeartRateVariabilityMillis());
+                    record->(int)Math.round(record.getHeartRateVariabilityMillis()));
             }
             if(allowed(context,Metric.OXYGEN.permission)){
                 h.averageSample(context,range,"oxygen",OxygenSaturationRecord.class,
@@ -199,7 +199,7 @@ final class HealthReader {
                         int min=Integer.MAX_VALUE,max=0,count=0;
                         long sum=0;
                         for(HeartRateRecord record:records){
-                            for(HeartRateRecord.Sample sample:record.getSamples()){
+                            for(HeartRateRecord.HeartRateSample sample:record.getSamples()){
                                 int bpm=(int)Math.round(sample.getBeatsPerMinute());
                                 if(bpm<25||bpm>260)continue;
                                 if(latest==null||sample.getTime().isAfter(lastSample)){latest=bpm;lastSample=sample.getTime();}
@@ -222,7 +222,7 @@ final class HealthReader {
     }
     private Instant lastSample=Instant.EPOCH;
 
-    private <T> void averageSample(Context context,HealthWindow range,String key,Class<T> type,Sample<T> extract){
+    private <T extends android.health.connect.datatypes.Record> void averageSample(Context context,HealthWindow range,String key,Class<T> type,Sample<T> extract){
         pending++;
         try{
             ReadRecordsRequestUsingFilters<T> request=
