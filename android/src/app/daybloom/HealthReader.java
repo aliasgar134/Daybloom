@@ -37,6 +37,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
@@ -272,7 +273,7 @@ final class HealthReader {
                             result.put("exerciseMinutes",(int)(millis/60000));
                             result.put("workouts",sessions);
                         }
-                    }catch(RuntimeException invalid){failed=true;}
+                    }catch(RuntimeException|JSONException invalid){failed=true;}
                     finish();
                 }
                 @Override public void onError(HealthConnectException error){failed=true;finish();}
@@ -326,7 +327,7 @@ final class HealthReader {
                             stages.put("awake",Math.min(1440,awake));
                             result.put("sleepStages",stages);
                         }
-                    }catch(RuntimeException invalid){failed=true;}
+                    }catch(RuntimeException|JSONException invalid){failed=true;}
                     finish();
                 }
                 @Override public void onError(HealthConnectException error){failed=true;finish();}
