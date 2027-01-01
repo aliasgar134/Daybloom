@@ -22,6 +22,20 @@ import {
 } from '../lib/focusRules.ts'
 import { describeCorrelation, correlate, focusDay, focusSleepPairs } from '../lib/focusScore.ts'
 import { dayOf } from '../lib/focusRules.ts'
+import {
+  addWater,
+  intentTags,
+  parkNote,
+  priorityTask,
+  recordIntent,
+  setParkedReviewed,
+  summaryText,
+  tomorrowPlan,
+  weeklyIntentSummary,
+  windDownActive,
+  type IntentTag,
+} from '../lib/friction.ts'
+import { newId } from '../lib/model.ts'
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
@@ -55,6 +69,7 @@ export function FocusGuard() {
   const [minutes, setMinutes] = useState<number>(10)
   const [answer, setAnswer] = useState('')
   const [reason, setReason] = useState('')
+  const [tag, setTag] = useState<IntentTag | ''>('')
 
   // On load, and every 15 seconds, bring the stored state in line with the clock.
   useEffect(() => {
@@ -76,7 +91,10 @@ export function FocusGuard() {
     say('Wait for the countdown, then answer the question to start your break.')
     update((d) => {
       const res = askBreak(resolveFocus(d.focus ?? initialFocus(), Date.now()), Date.now(), minutes)
-      return res.ok ? { ...d, focus: res.state } : d
+      if (!res.ok) return d
+      // The optional tag is recorded only with a real request, and it is never required.
+      const intents = tag ? recordIntent(d.intents ?? [], tag, Date.now()) : d.intents
+      return { ...d, focus: res.state, intents }
     })
   }
   function confirm() {
@@ -132,6 +150,17 @@ export function FocusGuard() {
               {breakMinuteOptions.map((m) => (
                 <option key={m} value={m}>
                   {m} minutes
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Why, if you like (optional)
+            <select value={tag} onChange={(e) => setTag(e.target.value as IntentTag | '')}>
+              <option value="">No tag</option>
+              {intentTags.map((t) => (
+                <option key={t} value={t}>
+                  {t}
                 </option>
               ))}
             </select>
@@ -299,6 +328,122 @@ export function FocusScoreCard() {
         <p className="subtle">{why[day.reason ?? ''] ?? 'Not enough data for a score.'}</p>
       )}
       <p className="hint">{describeCorrelation(sleep, 'Sleep and focus score, same day')}</p>
+    </section>
+  )
+}
+
+/** Voluntary replacement cards. Each one is optional and works offline. None of them opens
+ * a link, starts another app, or asks for food, exercise or a friend. */
+export function ReplacementCards() {
+  const { data, update, today, toast } = useApp()
+  const now = useNow(60_000)
+  const [note, setNote] = useState('')
+  const [why, setWhy] = useState('')
+  const top = priorityTask(data.tasks, today)
+  const water = data.health[today]?.water ?? 0
+  const goal = data.goals.water
+  const energy = data.health[today]?.energy
+  const parking = data.parking ?? []
+  const summary = weeklyIntentSummary(data.intents ?? [], now)
+  const windDown = windDownActive(new Date(now), energy)
+  const plan = tomorrowPlan(data.tasks, today)
+
+  function park() {
+    const r = parkNote(parking, note, Date.now(), newId())
+    if (!r.ok) return setWhy(r.reason)
+    setWhy('')
+    setNote('')
+    update((d) => ({ ...d, parking: r.list }))
+    toast('Saved for later. Nothing was opened.')
+  }
+
+  return (
+    <section className="replacement" aria-labelledby="replacement-title">
+      <h3 id="replacement-title">Instead, if you want</h3>
+      <div className="replacement-grid">
+        <div className="card replacement-card">
+          <h4>Most important now</h4>
+          {top ? (
+            <>
+              <p>
+                {top.title} <span className="hint">· {top.day} {top.time}</span>
+              </p>
+              <Button
+                tone="soft"
+                onClick={() =>
+                  update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === top.id ? { ...t, done: true } : t)) }))
+                }
+              >
+                Mark done
+              </Button>
+            </>
+          ) : (
+            <p className="subtle">No open task for today. Nothing is waiting on you.</p>
+          )}
+        </div>
+        <div className="card replacement-card">
+          <h4>Water</h4>
+          <p>
+            {water} of {goal} ml today
+          </p>
+          <Button tone="soft" onClick={() => update((d) => ({ ...d, health: addWater(d.health, today) }))}>
+            Add 250 ml
+          </Button>
+        </div>
+        {windDown && (
+          <div className="card replacement-card">
+            <h4>Wind down, optional</h4>
+            <p>Breathe in for four counts and out for six. Repeat five times. No need to finish anything.</p>
+            <p className="hint">Tomorrow, if you want a plan: choose what stays.</p>
+            {plan.length ? (
+              <ol>
+                {plan.map((t) => (
+                  <li key={t.id}>{t.title}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className="subtle">Nothing is planned for tomorrow yet.</p>
+            )}
+          </div>
+        )}
+        <div className="card replacement-card">
+          <h4>Park a curiosity</h4>
+          <label>
+            Write it down for later
+            <input value={note} maxLength={400} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <Button tone="soft" onClick={park}>
+            Park it
+          </Button>
+          {why && <p role="status" className="hint">{why}</p>}
+          <p className="hint">Stored on this device as plain text. Links are shown as words, never opened.</p>
+          {parking.length > 0 && (
+            <ul className="parking-list">
+              {parking.map((n) => (
+                <li key={n.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={n.reviewed}
+                      onChange={(e) =>
+                        update((d) => ({ ...d, parking: setParkedReviewed(d.parking ?? [], n.id, e.target.checked) }))
+                      }
+                    />{' '}
+                    {n.text}
+                  </label>
+                  <IconButton
+                    label={`Remove ${n.text.slice(0, 40)}`}
+                    onClick={() => update((d) => ({ ...d, parking: (d.parking ?? []).filter((x) => x.id !== n.id) }))}
+                  >
+                    Remove
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <p className="hint" aria-live="polite">{summaryText(summary)}</p>
     </section>
   )
 }

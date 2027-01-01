@@ -176,6 +176,9 @@ final class ForegroundLedger {
      * event at or before the window start was seen, because the state there is unknown. */
     void finish(long end) {
         advance(end);
+        // The cursor moves to end. Without this an event at the same timestamp would count
+        // the span from the previous cursor again, and a repeated finish would double count.
+        if (last == null || end > last) last = end;
         if (from < end && !seenBeforeFrom) {
             days.computeIfAbsent(Instant.ofEpochMilli(from).atZone(zone).toLocalDate(), k -> new Day()).partial = true;
         }

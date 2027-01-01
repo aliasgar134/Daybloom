@@ -148,7 +148,25 @@ public final class LedgerTest {
         same(m(minutes), d.hours[repeatedHour], "hour in the DST shift");
     }
 
+    // Cursor regression: a repeated finish adds nothing, and a backwards event is ignored.
+    private static void incrementalCursorTest() {
+        long t = time("2027-01-01T09:00Z");
+        ForegroundLedger f = new ForegroundLedger(utc, t);
+        f.event(t, RESUME, "a", "A");
+        f.finish(t + m(10));
+        f.finish(t + m(10));
+        f.event(t + m(10), PAUSE, "a", "A");
+        f.event(t + m(5), RESUME, "b", "B");
+        f.finish(t + m(20));
+        f.finish(t + m(20));
+        ForegroundLedger.Day day = f.days.get(LocalDate.parse("2027-01-01"));
+        same(10, day.minutes(), "repeated finish and backwards event add nothing");
+        same(1, opens(day, "a"), "a opened once");
+        same(0, opens(day, "b"), "the backwards resume was ignored");
+    }
+
     public static void main(String[] args) {
+        incrementalCursorTest();
         transitionTest();
         overlapTest();
         splitScreenTest();
@@ -158,6 +176,6 @@ public final class LedgerTest {
         unprotectedBootTest();
         dstTest("2026-03-08", 23, 2, 0);
         dstTest("2026-11-01", 25, 1, 120);
-        System.out.println("10 Android ledger scenarios passed.");
+        System.out.println("11 Android ledger scenarios passed.");
     }
 }

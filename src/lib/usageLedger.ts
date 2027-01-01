@@ -1,20 +1,23 @@
-// Replays Android UsageEvents into per-day truth. Pure TypeScript so the rules can
-// be tested on a laptop; ForegroundLedger.java is a line-for-line port of this
-// file, and its host test is labelled as not executed where no JDK is available.
+// Replays Android UsageEvents into per-day truth. Pure TypeScript so the rules can be
+// tested on a laptop. ForegroundLedger.java is a port of this file, and its host test
+// is labelled as not executed where no JDK is available.
 //
 // Rules, in plain words:
-// - Device time is the wall-clock union of time when the screen is on, unlocked,
-//   and at least one activity is resumed. Two apps visible in split screen for
-//   60 minutes is 60 device minutes.
-// - App time is per app: the time that app had at least one resumed activity.
-//   Apps can overlap, so app minutes may add up to more than device minutes.
-// - A resume of an activity that is already resumed changes nothing (dedupe).
-//   Moving between two activities of the same app is not a new open.
+// - Device time is the wall-clock union of time when the screen is on, unlocked, and at
+//   least one activity is resumed. Two apps in split screen for 60 minutes is 60 device
+//   minutes.
+// - App time is per app: the time that app had at least one resumed activity. Apps can
+//   overlap, so app minutes may add up to more than device minutes.
+// - A resume of an activity that is already resumed changes nothing (dedupe). Moving
+//   between two activities of the same app is not a new open.
 // - An open is an app going from no resumed activity to one, while the device is
 //   interactive and unlocked. It is an estimate: the system can drop events.
 // - Nothing is counted outside [from, to]. Screen-off and locked time is never counted.
 // - Reboot and shutdown end every resumed activity.
-// - If no event before `from` was seen, the first day is marked partial: the state
+// - A cursor marks how far time has been counted. finish(end) counts up to end and moves
+//   the cursor to end, so an event at the same moment never counts a span twice, and
+//   finishing twice at the same moment adds nothing. Events before the cursor are ignored.
+// - If no event at or before `from` was seen, the first day is marked partial: the state
 //   at the start of the day is unknown, so its totals may be low.
 
 export type LedgerKind =
@@ -54,9 +57,9 @@ export function localClock(t: number) {
   return { date, hour: d.getHours(), nextHour }
 }
 
-function validEvent(e: LedgerEvent) {
+export function validEvent(e: LedgerEvent) {
   return (
-    e &&
+    !!e &&
     Number.isSafeInteger(e.t) &&
     e.t >= 0 &&
     kinds.includes(e.kind) &&
@@ -65,9 +68,18 @@ function validEvent(e: LedgerEvent) {
   )
 }
 
-export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<string, LedgerDay> {
+export type UsageLedger = {
+  /** Applies one event. Ignored if it is invalid, out of window, or before the cursor. */
+  event(e: LedgerEvent): void
+  /** Counts time up to end (clipped to the window) and moves the cursor there. */
+  finish(end: number): void
+  days(): Record<string, LedgerDay>
+}
+
+export function createLedger(opts: LedgerOptions): UsageLedger {
   const clock = opts.clock ?? localClock
   const { from, to } = opts
+  const secureAtBoot = opts.secureAtBoot ?? true
   const days: Record<string, LedgerDay> = {}
   const dayAt = (date: string) =>
     (days[date] ??= {
@@ -86,9 +98,8 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
   const counts = new Map<string, number>() // resumed activities per package
   let interactive = true
   let locked = false
-  const secureAtBoot = opts.secureAtBoot ?? true
   let hasSeenUnlock = false
-  let last: number | null = null
+  let cursor: number | null = null
   let seenBeforeFrom = false
 
   const inc = (pkg: string) => {
@@ -114,9 +125,10 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
     counts.clear()
   }
 
+  // Counts visible time from the cursor up to `until`, clipped to the window.
   const advance = (until: number) => {
-    if (last === null) return
-    const start = Math.max(last, from)
+    if (cursor === null) return
+    const start = Math.max(cursor, from)
     const end = Math.min(until, to)
     if (start >= end || !interactive || locked || counts.size === 0) return
     let at = start
@@ -135,17 +147,7 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
     }
   }
 
-  const sorted = events
-    .filter(validEvent)
-    .map((e, i) => ({ e, i }))
-    .sort((a, b) => a.e.t - b.e.t || a.i - b.i)
-    .map((x) => x.e)
-
-  for (const e of sorted) {
-    if (e.t > to) break
-    if (e.t <= from) seenBeforeFrom = true
-    advance(e.t)
-    last = e.t
+  const applyEvent = (e: LedgerEvent) => {
     const inWindow = e.t >= from
     switch (e.kind) {
       case 'resume': {
@@ -153,9 +155,7 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
         const key = e.pkg + '\u0000' + (e.cls ?? '')
         if (activities.has(key)) break // repeated transition
         activities.add(key)
-        if (inc(e.pkg) && inWindow && interactive && !locked) {
-          appAt(dayAt(clock(e.t).date), e.pkg).opens++
-        }
+        if (inc(e.pkg) && inWindow && interactive && !locked) appAt(dayAt(clock(e.t).date), e.pkg).opens++
         break
       }
       case 'pause':
@@ -190,15 +190,42 @@ export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<
         break
     }
   }
-  advance(to)
 
-  // Without any event at or before the window start, the first day's state is unknown.
-  if (from < to && !seenBeforeFrom) dayAt(clock(from).date).partial = true
-  return days
+  return {
+    event(e) {
+      if (!validEvent(e) || e.t > to) return
+      if (cursor !== null && e.t < cursor) return // backwards in time: ignored, as in Java
+      if (e.t <= from) seenBeforeFrom = true
+      advance(e.t)
+      cursor = e.t
+      applyEvent(e)
+    },
+    finish(end) {
+      if (!Number.isSafeInteger(end)) return
+      if (cursor !== null && end < cursor) return
+      advance(end)
+      cursor = cursor === null ? end : Math.max(cursor, end)
+      // Without any event at or before the window start, the first day's state is unknown.
+      if (from < to && !seenBeforeFrom && from < end) dayAt(clock(from).date).partial = true
+    },
+    days: () => days,
+  }
 }
 
-/** Whole minutes for display. Device and app minutes are rounded separately,
- * so app minutes can add up to more than the device total. */
+/** One-shot replay. Sorts the events (stable for equal times), then finishes at `to`. */
+export function replayUsage(events: LedgerEvent[], opts: LedgerOptions): Record<string, LedgerDay> {
+  const ledger = createLedger(opts)
+  const sorted = events
+    .filter(validEvent)
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => a.e.t - b.e.t || a.i - b.i)
+  for (const { e } of sorted) ledger.event(e)
+  ledger.finish(opts.to)
+  return ledger.days()
+}
+
+/** Whole minutes for display. Device and app minutes are rounded separately, so app
+ * minutes can add up to more than the device total. */
 export function minutesOf(ms: number) {
   return Math.round(ms / 60_000)
 }

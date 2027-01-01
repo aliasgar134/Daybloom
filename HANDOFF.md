@@ -381,3 +381,26 @@ Implemented with tests:
 Checks: `npm test` 275/275, tsc clean, build, notices, flow 6/6.
 
 Not done: study-time allowlist enforcement, progressive pause reflections, wind-down and water shortcut, earned breaks, minimalist mode, study proof, streak grace changes, and cross-domain insights beyond sleep. The FocusGuard React controls are compiled but not exercised in a browser or jsdom test.
+
+## Round 12: ledger cursor fix, replacement cards, essential limits, export
+
+Done, with tests:
+* Java ledger cursor fixed in `ForegroundLedger.java`: `finish(end)` now moves `last` to `end`, so a later event at the same timestamp no longer counts the final span again. `LedgerTest` gained an incremental-cursor scenario (repeated finish, backwards event). No expected value was changed. `LedgerTest` is now labelled 11 scenarios.
+* `src/lib/usageLedger.ts` is now an incremental ledger (`createLedger`: `event`, `finish`, `days`). `replayUsage` is a wrapper. Tests: repeated finish, backwards timestamps, hourly parity, and the same 13-minute shape as `unprotectedBootTest`, with all split points equal to one-shot replay. `tests/usageLedger.test.ts` is 22.
+* Replacement cards (`src/lib/friction.ts`, `ReplacementCards` in `FocusGuard.tsx`): most important open task (real task list, mark done), water step (250 ml, capped), offline parking lot (plain text, links never opened, reviewed and remove), wind-down card (after 21:00, or after 18:00 when the check-in energy is 1 or 2), optional break-reason tag, and a weekly tag summary that says "not enough" below 5 tags and never claims cause. `tests/friction.test.ts` is 6.
+* Essential utility limits: `AppLimit.essential`. An essential limit is never paused or blocked, and at most it reminds. Marking essential counts as a weakening, so it waits like other loosening (`classifyChange`). `AppLimitJob.java` keeps the flag and drops block and nudge for essential apps (Java, not compiled).
+* Minimal view: `data.minimalView` hides the replacement cards on Limits and changes nothing else.
+* Package-name continuity: limits match by package when both sides have one. Tested as a model property only. Not tested on a reinstalled device.
+* Export (browser build only): `src/lib/exportData.ts` and `ExportPanel.tsx` in Settings. CSV (one file per kind) or JSON. Formula-leading cells are neutralised. Private check-ins and habit photos are excluded and listed. Android cannot save these files yet. `tests/additions.test.ts` is 6.
+* 24-hour timeline: `src/lib/timeline.ts`. Unknown hours are null, never zero. Overlap is flagged when app minutes in an hour exceed 60. Tested, but NOT yet rendered on Screen.
+* Privacy page: new "App limits and focus" section (no overlay, accessibility, or notification interception; limits are reminders unless the phone reports support; essential apps are never paused). Export paragraph added.
+* Flow: `tests/flow/focus.flow.mjs` (wait, quiz, wrong answer, break, reload, extension, override, expiry, delayed loosening with undo, persistence, tightening) and `tests/flow/replacement.flow.mjs`.
+
+Checks run: `npm test` 292/292. `npm run typecheck` clean. `npm run build` passes. `node scripts/notices.mjs` passes. `npm run test:flow` 8/8 files. Java: `javalang` parse only for the three changed Java files. No JDK compiler in this sandbox, so Java was not compiled or executed.
+
+Not done or unverified:
+* Java compile and run of `LedgerTest`, `HealthWindowTest`, and `AppLimitJob` (owner's cloud javac run is the evidence for the ledger; the new cursor test and AppLimitJob change are not yet run).
+* No Android compile, AAB, signer, or device result.
+* The 24-hour timeline is not rendered in the UI yet.
+* Progressive non-punitive cues beyond the replacement cards, and Android export, are not done.
+* Track A wording (`docs/store/LISTING.md` line 19, `docs/store/TEST_PLAN.md` lines 15–16 "Erase everything") is still open.

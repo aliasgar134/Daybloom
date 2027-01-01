@@ -80,6 +80,8 @@ export type Feedback = { kind: TipKind; liked: boolean; context: number[] }
 export interface Data {
   limits: AppLimit[]
   limitReminders: boolean
+  // Minimal view hides the extra tools on the Limits page. It changes only what is shown.
+  minimalView?: boolean
   growth: Growth
   diet: Diet
   ledger: Ledger
@@ -92,6 +94,9 @@ export interface Data {
   appLabels?: Record<string, AppLabel>
   // Focus guard state. Missing means guarded with nothing pending.
   focus?: FocusState
+  // Voluntary replacement tools: a parking lot for curiosities, and optional break tags.
+  parking?: import('./friction.ts').ParkedNote[]
+  intents?: import('./friction.ts').Intent[]
   health: Record<string, Health>
   timer?: Timer
   sessions: Session[]

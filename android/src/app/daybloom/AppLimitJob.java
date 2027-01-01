@@ -54,7 +54,10 @@ public final class AppLimitJob extends JobService {
             if(pkg.length()==0||pkg.length()>450||!pkg.matches("[a-zA-Z0-9._]+")||minutes<0||minutes>1440) continue;
             JSONObject kept=new JSONObject().put("pkg",pkg).put("minutes",minutes);
             String rule=item.optString("rule","remind");
-            if("block".equals(rule)||"nudge".equals(rule)) kept.put("rule",rule);
+            // An essential app is never paused or blocked: it keeps only the reminder rule.
+            boolean essential=item.optBoolean("essential",false);
+            if(essential) kept.put("essential",true);
+            if(!essential&&("block".equals(rule)||"nudge".equals(rule))) kept.put("rule",rule);
             JSONArray days=item.optJSONArray("days");
             if(days!=null&&days.length()>0) kept.put("days",days);
             JSONArray windows=item.optJSONArray("windows");

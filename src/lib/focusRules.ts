@@ -204,6 +204,7 @@ export function classifyChange(before: AppLimit | undefined, after: AppLimit | u
   const weaker =
     dims.some(([a, b]) => a > b) ||
     rank(after) < rank(before) ||
+    (!!after.essential && !before.essential) ||
     daysOf(after) > daysOf(before) ||
     coverage(after) > coverage(before) ||
     (after.cooldownMinutes ?? 0) < (before.cooldownMinutes ?? 0)
@@ -211,6 +212,7 @@ export function classifyChange(before: AppLimit | undefined, after: AppLimit | u
   const stronger =
     dims.some(([a, b]) => a < b) ||
     rank(after) > rank(before) ||
+    (!!before.essential && !after.essential) ||
     daysOf(after) < daysOf(before) ||
     coverage(after) < coverage(before) ||
     (after.cooldownMinutes ?? 0) > (before.cooldownMinutes ?? 0)

@@ -46,7 +46,22 @@ export function PrivacyNotice({ sample = false }: { sample?: boolean }) {
         notifications and backups. Closing the panel locks them. Clearing app data erases them. A forgotten passphrase
         cannot be recovered, because there is no recovery service.
       </p>
+      <h4>App limits and focus</h4>
+      <p>
+        Daybloom cannot reliably block other apps on every phone, and it does not claim to. Daybloom has no overlay,
+        no accessibility service, and does not read other apps’ notifications. A limit is a reminder inside Daybloom
+        unless this phone reports that it can pause or block that app, and then Daybloom says so on the limit. An
+        essential app, such as a dialer or maps, is never paused or blocked by Daybloom. Changes that loosen a limit
+        wait before they take effect, and you can undo them while they wait. Breaks and emergency access are always
+        available without food, exercise, a friend, or payment. Daybloom does not stop itself from being uninstalled
+        and does not change other apps’ settings.
+      </p>
       <h4>Erase and export</h4>
+      <p>
+        Export my records, in the browser build, writes CSV or JSON of measured screen time, tasks, habits, food and
+        Tally to a file you save yourself. It is not uploaded. It leaves out private check-ins and habit photos. Cells
+        that start with a spreadsheet formula character are neutralised. The Android app cannot save export files yet.
+      </p>
       <p>
         Save a backup at any time, and restore one from Restore from backup. Erase all Daybloom data deletes the journal
         and sample space on this device, including health, food and phone logs, Tally, plans, tasks, private check-ins,

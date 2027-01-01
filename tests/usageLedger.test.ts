@@ -248,3 +248,91 @@ test('a very long event list stays bounded to its window and finishes', () => {
   assert.ok(Date.now() - started < 2000)
   assert.ok(days[DAY].deviceMs <= 3_600_000)
 })
+
+const { createLedger } = await import('../src/lib/usageLedger.ts')
+
+test('incremental finish then an event at the same moment does not double count (the Java regression)', () => {
+  // Same shape as LedgerTest.unprotectedBootTest, which expects 13 minutes.
+  const base = at(7)
+  const events = [
+    { t: base, kind: 'startup' as const },
+    { t: base + 60_000, kind: 'on' as const },
+    { t: base + 2 * 60_000, kind: 'resume' as const, pkg: 'reader', cls: 'main' },
+    { t: base + 9 * 60_000, kind: 'off' as const },
+    { t: base + 15 * 60_000, kind: 'on' as const },
+  ]
+  const opts = { from: base, to: base + 30 * 60_000, secureAtBoot: false }
+  const ledger = createLedger(opts)
+  for (const e of events) ledger.event(e)
+  ledger.finish(base + 18 * 60_000)
+  ledger.event({ t: base + 18 * 60_000, kind: 'lock' })
+  ledger.event({ t: base + 20 * 60_000, kind: 'resume', pkg: 'reader', cls: 'another' })
+  ledger.event({ t: base + 23 * 60_000, kind: 'unlock' })
+  ledger.finish(base + 26 * 60_000)
+  const incremental = ledger.days()['2027-01-01']
+  assert.equal(minutesOf(incremental.deviceMs), 13)
+  assert.equal(incremental.pickups, 1)
+})
+
+test('incremental finishing equals one-shot replay, at every split point', () => {
+  const t0 = at(8)
+  const events = [
+    { t: t0, kind: 'resume' as const, pkg: 'a', cls: 'A' },
+    { t: t0 + 7 * 60_000, kind: 'resume' as const, pkg: 'b', cls: 'B' },
+    { t: t0 + 12 * 60_000, kind: 'off' as const },
+    { t: t0 + 20 * 60_000, kind: 'on' as const },
+    { t: t0 + 25 * 60_000, kind: 'pause' as const, pkg: 'a', cls: 'A' },
+    { t: t0 + 40 * 60_000, kind: 'stop' as const, pkg: 'b', cls: 'B' },
+  ]
+  const opts = { from: t0, to: t0 + 60 * 60_000 }
+  const oneShot = replayUsage(events, opts)
+  for (let split = 0; split <= events.length; split++) {
+    const ledger = createLedger(opts)
+    for (let i = 0; i < events.length; i++) {
+      ledger.event(events[i])
+      if (i === split - 1) ledger.finish(events[i].t)
+    }
+    ledger.finish(opts.to)
+    assert.deepEqual(ledger.days(), oneShot, `split after event ${split}`)
+  }
+})
+
+test('repeated finish at the same moment adds nothing', () => {
+  const t0 = at(9)
+  const ledger = createLedger({ from: t0, to: t0 + 60 * 60_000 })
+  ledger.event({ t: t0, kind: 'resume', pkg: 'a', cls: 'A' })
+  ledger.finish(t0 + 10 * 60_000)
+  ledger.finish(t0 + 10 * 60_000)
+  ledger.finish(t0 + 10 * 60_000)
+  ledger.finish(t0 + 30 * 60_000)
+  assert.equal(minutesOf(ledger.days()[DAY].deviceMs), 30)
+})
+
+test('a backwards timestamp after finish is ignored and never subtracts time', () => {
+  const t0 = at(9)
+  const ledger = createLedger({ from: t0, to: t0 + 60 * 60_000 })
+  ledger.event({ t: t0, kind: 'resume', pkg: 'a', cls: 'A' })
+  ledger.finish(t0 + 20 * 60_000)
+  ledger.event({ t: t0 + 5 * 60_000, kind: 'pause', pkg: 'a', cls: 'A' }) // earlier: ignored
+  ledger.finish(t0 + 10 * 60_000) // earlier: ignored
+  ledger.finish(t0 + 30 * 60_000)
+  assert.equal(minutesOf(ledger.days()[DAY].deviceMs), 30)
+  assert.equal(ledger.days()[DAY].apps['a'].opens, 1)
+})
+
+test('hourly buckets keep parity across a finish that lands inside an hour', () => {
+  const t0 = at(9, 30)
+  const split = createLedger({ from: t0, to: at(11) })
+  split.event({ t: t0, kind: 'resume', pkg: 'a', cls: 'A' })
+  split.finish(at(9, 50))
+  split.finish(at(10, 10))
+  split.event({ t: at(10, 40), kind: 'pause', pkg: 'a', cls: 'A' })
+  split.finish(at(11))
+  const once = replayUsage([{ t: t0, kind: 'resume', pkg: 'a', cls: 'A' }, { t: at(10, 40), kind: 'pause', pkg: 'a', cls: 'A' }], {
+    from: t0,
+    to: at(11),
+  })
+  assert.deepEqual(split.days(), once)
+  assert.equal(minutesOf(split.days()[DAY].hourlyMs[9]), 30)
+  assert.equal(minutesOf(split.days()[DAY].hourlyMs[10]), 40)
+})

@@ -63,6 +63,28 @@ const plain = (a: unknown) => typeof a === 'object' && a !== null && !Array.isAr
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Choose a valid Daybloom backup.')
 }
+export function validParking(v: unknown) {
+  return (
+    Array.isArray(v) &&
+    v.length <= 200 &&
+    v.every(
+      (n) =>
+        plain(n) &&
+        str((n as { id?: unknown }).id, 120) &&
+        str((n as { text?: unknown }).text, 280) &&
+        int((n as { at?: unknown }).at) &&
+        typeof (n as { reviewed?: unknown }).reviewed === 'boolean',
+    )
+  )
+}
+export function validIntents(v: unknown) {
+  const tags = ['work', 'study', 'rest', 'boredom', 'social', 'other']
+  return (
+    Array.isArray(v) &&
+    v.length <= 500 &&
+    v.every((i) => plain(i) && int((i as { t?: unknown }).t) && tags.includes((i as { tag?: string }).tag as string))
+  )
+}
 const focusModes = ['guarded', 'asking', 'break', 'override']
 const optInt = (n: unknown) => n === undefined || int(n, 0, Number.MAX_SAFE_INTEGER)
 export function validFocus(f: unknown) {
@@ -236,6 +258,9 @@ export function parseRecords(text: string, local = false): Data {
   check(value.ledger === undefined || validMoney(value.ledger, validDate))
   check(value.appLabels === undefined || validAppLabels(value.appLabels))
   check(value.focus === undefined || validFocus(value.focus))
+  check(value.parking === undefined || validParking(value.parking))
+  check(value.intents === undefined || validIntents(value.intents))
+  check(value.minimalView === undefined || typeof value.minimalView === 'boolean')
   check(value.diet === undefined || validDiet(value.diet, validDate))
   check(value.growth === undefined || validGrowth(value.growth, validDate))
   check(value.limits === undefined || validLimits(value.limits))

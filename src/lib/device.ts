@@ -113,6 +113,10 @@ export function exportBackup(data: Data) {
   if (device) device.saveFile(json)
   else download(json, 'Daybloom-' + localDate() + '.json', 'application/json')
 }
+/** Browser download of a text file the user asked for. Not used by the Android app. */
+export function downloadText(name: string, type: string, text: string) {
+  download(text, name, type)
+}
 export function exportCalendar(ics: string) {
   if (device) device.saveFile(ics)
   else download(ics, 'Daybloom-' + localDate() + '.ics', 'text/calendar;charset=utf-8')

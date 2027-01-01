@@ -26,6 +26,9 @@ export type AppLimit = {
   cooldownMinutes?: number
   // The moment a temporary release stops being valid, as a millisecond stamp.
   releasedUntil?: number
+  // A user-chosen essential utility (for example a dialer or maps). Daybloom never
+  // pauses or blocks it; at most it reminds. The user decides which apps are essential.
+  essential?: boolean
 }
 
 export const limitRules: { id: LimitRule; label: string; note: string }[] = [
@@ -144,6 +147,7 @@ export function ruleFor(limit: AppLimit): LimitRule {
 }
 /** The strongest rule this phone can really apply. Never stronger than asked. */
 export function enforcedRule(limit: AppLimit, support?: LimitSupport): LimitRule {
+  if (limit.essential) return 'remind'
   const rule = ruleFor(limit)
   if (rule === 'remind') return 'remind'
   if (rule === 'nudge') return support?.nudge === false ? 'remind' : 'nudge'
@@ -178,6 +182,8 @@ export function limitDecision(
   const asked = ruleFor(limit)
   const enforced = enforcedRule(limit, support)
   const degraded = enforced !== asked
+  if (limit.essential && asked !== 'remind' && stats.reached && active)
+    return { state: 'over', enforced: 'remind', degraded, note: 'Essential app: reminders only. Never paused or blocked.' }
   if (!active) return { state: 'off', enforced, degraded, note: 'Outside this limit’s schedule.' }
   if (releaseActive(limit, now))
     return { state: 'released', enforced, degraded, note: 'Temporarily released by you. It returns when the timer ends.' }
@@ -213,6 +219,7 @@ export function validLimits(limits: AppLimit[]) {
         (l.windows === undefined ||
           (Array.isArray(l.windows) && l.windows.length <= 8 && l.windows.every(validWindow))) &&
         (l.rule === undefined || l.rule === 'remind' || l.rule === 'nudge' || l.rule === 'block') &&
+        (l.essential === undefined || typeof l.essential === 'boolean') &&
         (l.cooldownMinutes === undefined ||
           (Number.isInteger(l.cooldownMinutes) && l.cooldownMinutes >= 0 && l.cooldownMinutes <= 240)) &&
         (l.releasedUntil === undefined ||

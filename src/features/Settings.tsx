@@ -1,3 +1,4 @@
+import { ExportPanel } from './ExportPanel.tsx'
 import { useRef, useState, type FormEvent, type ChangeEvent } from 'react'
 import {
   ArrowRight,
@@ -442,6 +443,7 @@ export function SettingsSheet({ section }: { section?: 'profile' | 'goals' | 'da
                   }
                 }}
               />
+              <ExportPanel />
               <SettingLink
                 icon={Upload}
                 title="Restore from backup"

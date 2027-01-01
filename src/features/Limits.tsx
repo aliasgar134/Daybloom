@@ -29,7 +29,7 @@ import {
   type LimitSupport,
 } from '../lib/limits.ts'
 import { device, limitSupport } from '../lib/device.ts'
-import { FocusGuard } from './FocusGuard.tsx'
+import { FocusGuard, ReplacementCards } from './FocusGuard.tsx'
 import { classifyChange, queueWeaken, resolveFocus, initialFocus } from '../lib/focusRules.ts'
 export function LimitsCard() {
   const { open, data, update, today, status, sample, alerts } = useApp()
@@ -44,12 +44,18 @@ export function LimitsCard() {
         tone="green"
         title="Daily app limits"
         aside={
-          <IconButton label="Add app limit" className="outlined" onClick={() => open({ kind: 'limit' })}>
-            <Plus size={17} />
-          </IconButton>
+          <span className="row-actions">
+            <Button tone="soft" aria-pressed={!!data.minimalView} onClick={() => update((d) => ({ ...d, minimalView: !d.minimalView }))}>
+              {data.minimalView ? 'Show all tools' : 'Minimal view'}
+            </Button>
+            <IconButton label="Add app limit" className="outlined" onClick={() => open({ kind: 'limit' })}>
+              <Plus size={17} />
+            </IconButton>
+          </span>
         }
       />
       <FocusGuard />
+      {!data.minimalView && <ReplacementCards />}
       <p className="hint">
         Android app limits here are reminders inside Daybloom. They cannot block other apps on this phone.
       </p>
@@ -189,6 +195,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     limit?.windows?.length ? limit.windows : [{ from: 0, to: 1440 }],
   )
   const [cooldown, setCooldown] = useState(String(limit?.cooldownMinutes ?? 15))
+  const [essential, pickEssential] = useState(!!limit?.essential)
   const support = limitSupport()
   const chosen = options[selected] || {
     name: custom.trim(),
@@ -207,6 +214,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     days,
     windows,
     cooldownMinutes: Number(cooldown) || 0,
+    essential,
   }
   const decision = limitDecision(preview, data.usage[today], support)
   const { known, minutes, opens: opensToday, opensKnown } = limitStats(preview, data.usage[today])
@@ -390,6 +398,12 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
           </select>
         </label>
         <p className="fine-note">{limitRules.find((r) => r.id === rule)?.note}</p>
+        <label className="check-row">
+          <input type="checkbox" checked={essential} onChange={(e) => pickEssential(e.target.checked)} /> Essential utility (for example a dialer or maps)
+        </label>
+        <p className="fine-note">
+          An essential app is never paused or blocked by Daybloom. At most it gets a reminder. Only you choose this.
+        </p>
         {rule !== 'remind' && !support.block && !support.nudge && (
           <p className="hint" role="status">
             This phone has not reported that it can enforce a limit, so this stays a reminder. Daybloom will not
