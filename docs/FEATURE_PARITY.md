@@ -195,3 +195,17 @@ Consequence: every row below that depends on Android is at best
 | GPL-3.0-only licence file and `package.json` field | done | `LICENSE`, `package.json` |
 | Low-RAM (2–3 GB) behaviour | implemented | no images above 460 px, no animation library, lists are plain DOM |
 | Separate release signing key handling | documented | keys stay outside the repo, see `HANDOFF.md` |
+
+## Canvas boards, recurring tasks and habit import (round 3)
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| Note canvas with pan and zoom | implemented | `src/features/Canvas.tsx`, opened from **Knowledge → Canvas**; pan by dragging the stage, zoom 40–200 % by buttons or Ctrl/⌘ + wheel, view stored per board |
+| Movable cards that persist | implemented | pointer-drag with bounds, editable title, tint from the note cover, positions/zoom/pan saved to `life.boards` |
+| Linked cards | implemented | each card has a link control; links render as SVG lines and are dropped when either card is deleted |
+| Board limits | implemented | `validBoard` in `src/lib/life.ts`: ≤ 60 boards, ≤ 400 cards, ≤ 800 links, no self-links, `x/y` ±20 000, `w` 80–800, `h` 40–600, zoom 0.3–2.5 |
+| Older journals keep loading | implemented | a journal with no `boards` is accepted and upgraded to an empty list (`upgradeData`) |
+| Recurring tasks visible in the calendar | implemented | **Calendar** now lists the next five dates of each series from the selected day; series creation itself was already in `Tasks.tsx` / `src/lib/repetition.ts` |
+| Habit import | implemented | **Habits → Import habits from a file** reads CSV or JSON, previews before saving, carries schedule/reminder/snooze, skips unusable rows, never rewrites existing check-ins |
+| In-browser verification | partially verified | a jsdom run of the production bundle exercised create board → add cards → rename → drag → link → zoom → delete, and import preview → confirm. Gesture feel on a real touch screen is **not** verified |
+| Android build / device | **not verified** | no JDK, Android SDK or device in this environment; `HealthReader.java` API signatures were re-checked against the published Health Connect reference (`AggregateRecordsResponse.get(AggregationType)`, `HealthConnectManager.aggregate(request, executor, OutcomeReceiver)`) but the file is **uncompiled** |
