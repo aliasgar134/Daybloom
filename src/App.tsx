@@ -1,0 +1,550 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  Bell,
+  BellRing,
+  BookOpen,
+  CalendarDays,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  CircleCheckBig,
+  Heart,
+  HeartPulse,
+  House,
+  LockKeyhole,
+  Settings,
+  Smartphone,
+  Sparkles,
+  type LucideIcon,
+} from 'lucide-react'
+import { Button, Empty, IconButton, LinkButton, Sheet, SymbolTile } from './components/common.tsx'
+import { pageNames, useApp, type Page, type Panel } from './lib/context.tsx'
+import { clock, duration, formatDate, greeting } from './lib/dates.ts'
+import { dailyTasks, type Data } from './lib/model.ts'
+import { hasJournal } from './lib/records.ts'
+import { ScreenCard, ScreenPage, UsageSheet } from './features/Screen.tsx'
+import { TaskCard, TaskSheet, TasksPage } from './features/Tasks.tsx'
+import { CheckinSheet, HealthPage, HealthCard } from './features/Health.tsx'
+import { AboutBloom, BloomPage, BloomCard } from './features/Bloom.tsx'
+import { FocusButton, FocusSheet, TimerDone } from './features/Focus.tsx'
+import {
+  AccessSheet,
+  Avatar,
+  EraseSheet,
+  RestoreSheet,
+  SettingsSheet,
+  StartSheet,
+} from './features/Settings.tsx'
+import { device } from './lib/device.ts'
+import { Wallet, LayoutGrid, Utensils, Sprout, Flag } from 'lucide-react'
+import { HabitsPage, HabitSheet, HabitLogSheet } from './features/Habits.tsx'
+import { CalendarPage, NoteSheet } from './features/Calendar.tsx'
+import { YearPage, PlanSheet, ReviewSheet } from './features/Year.tsx'
+import { dailyHabits, complete } from './lib/growth.ts'
+import { LimitSheet, PauseSheet } from './features/Limits.tsx'
+import { limitStats } from './lib/limits.ts'
+import { PrivateSheet } from './features/Private.tsx'
+import { BudgetSheet, SavingsSheet, TallyPage, TransactionSheet } from './features/Tally.tsx'
+import { FoodPage, FoodSheet, NutritionProfileSheet, RecipeSheet } from './features/Food.tsx'
+
+const navIcons: Record<Page, LucideIcon> = {
+  today: House,
+  screen: Smartphone,
+  tasks: CircleCheckBig,
+  health: HeartPulse,
+  bloom: Sparkles,
+  tally: Wallet,
+  food: Utensils,
+  habits: Sprout,
+  calendar: CalendarDays,
+  year: Flag,
+}
+const extra: Page[] = ['tally', 'food', 'habits', 'calendar', 'year']
+function ToolsSheet() {
+  const { navigate, page } = useApp()
+  return (
+    <Sheet title="All tools">
+      <div className="form">
+        <div className="all-tools">
+          {(Object.keys(navIcons) as Page[]).map((p) => {
+            const Icon = navIcons[p]
+            return (
+              <button key={p} aria-current={page === p ? 'page' : undefined} onClick={() => navigate(p)}>
+                <Icon size={23} />
+                <strong>{pageNames[p]}</strong>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </Sheet>
+  )
+}
+
+function ProfileMenu() {
+  const { data, open, sample, changeSpace } = useApp()
+  const [menu, set] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const click = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) set(false)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        set(false)
+        ref.current?.querySelector('button')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', click)
+    document.addEventListener('focusin', click)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', click)
+      document.removeEventListener('focusin', click)
+      document.removeEventListener('keydown', key)
+    }
+  }, [menu])
+  function show(p: Panel) {
+    set(false)
+    open(p)
+  }
+  return (
+    <div className="profile" ref={ref}>
+      <button
+        className="profile-button"
+        onClick={() => set(!menu)}
+        aria-label="Profile and settings"
+        aria-expanded={menu}
+      >
+        <Avatar name={data.name} avatar={data.avatar} />
+        <ChevronDown size={16} />
+      </button>
+      {menu && (
+        <div className="popover profile-menu">
+          <div className="popover-heading">
+            <strong>{data.name || 'My journal'}</strong>
+            <small>{sample ? 'Sample day' : 'Stored on this device'}</small>
+          </div>
+          {sample && (
+            <button
+              className="go-personal"
+              onClick={() => {
+                set(false)
+                if (hasJournal()) changeSpace(false)
+                else show({ kind: 'start' })
+              }}
+            >
+              <BookOpen />
+              {hasJournal() ? 'Return to my journal' : 'Start my journal'}
+            </button>
+          )}
+          <button onClick={() => show({ kind: 'settings' })}>
+            <Settings />
+            Profile & settings
+          </button>
+          <button onClick={() => show({ kind: 'settings', section: 'goals' })}>
+            <Heart />
+            My goals
+          </button>
+          <button onClick={() => show({ kind: 'access' })}>
+            <Smartphone />
+            Phone tracking
+          </button>
+          <button onClick={() => show({ kind: 'settings', section: 'data' })}>
+            <LockKeyhole />
+            Data & privacy
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+function alerts(data: Data, today: string) {
+  type Notice = {
+    id: string
+    icon: LucideIcon
+    tone: string
+    title: string
+    text: string
+    panel?: Panel
+    page?: Page
+  }
+  const items: Notice[] = []
+  const usage = data.usage[today]
+  const remaining = dailyTasks(data, today).filter((t) => !t.done)
+  const overdue = data.tasks.filter((t) => t.day < today && !t.done)
+  const h = data.health[today]
+  for (const limit of data.limits) {
+    const result = limitStats(limit, usage)
+    if (result.reached)
+      items.push({
+        id: today + 'limit' + limit.id + limit.minutes,
+        icon: Smartphone,
+        tone: 'orange',
+        title: limit.name + ' reached its limit',
+        text: duration(result.minutes) + ' used today. Take a minute to reset.',
+        panel: { kind: 'pause' },
+      })
+  }
+  if (usage && usage.minutes >= data.goals.screen)
+    items.push({
+      id: today + 'screen',
+      icon: Smartphone,
+      tone: 'green',
+      title: 'Screen time goal reached',
+      text: `You’ve logged ${duration(usage.minutes)} today. See your breakdown.`,
+      page: 'screen',
+    })
+  if (!h || (!h.energy && !h.mood))
+    items.push({
+      id: today + 'checkin',
+      icon: HeartPulse,
+      tone: 'coral',
+      title: 'How are you feeling?',
+      text: 'Add your energy or mood to personalize today’s plan.',
+      panel: { kind: 'checkin' },
+    })
+  if (remaining.length) {
+    const next = remaining[0]
+    items.push({
+      id: today + next.id + next.time,
+      icon: CircleCheckBig,
+      tone: 'orange',
+      title: next.title,
+      text: (next.time ? clock(next.time) + ' · ' : '') + duration(next.duration) + ' planned',
+      panel: { kind: 'task', task: next },
+    })
+  }
+  if (overdue.length)
+    items.push({
+      id: today + 'overdue' + overdue.length,
+      icon: CalendarDays,
+      tone: 'orange',
+      title: 'Still on your list',
+      text: `${overdue.length} overdue ${overdue.length === 1 ? 'task' : 'tasks'}. Choose a new time or mark as done.`,
+      page: 'tasks',
+    })
+  if (data.sessions.some((s) => s.day === today)) {
+    const spent = data.sessions.filter((s) => s.day === today).reduce((a, b) => a + b.minutes, 0)
+    items.push({
+      id: today + 'session' + spent,
+      icon: CheckCheck,
+      tone: 'purple',
+      title: 'Time well spent',
+      text: `You’ve completed ${duration(spent)} of focus today.`,
+      page: 'health',
+    })
+  }
+  return items
+}
+function Inbox() {
+  const { data, update, open, navigate, today, sample, alerts: permission } = useApp()
+  const items = alerts(data, today)
+  const [initial] = useState(data.seen)
+  useEffect(() => {
+    const ids = items.map((i) => i.id)
+    update((d) => ({ ...d, seen: [...new Set([...d.seen, ...ids])].slice(-120) }))
+  }, [])
+  return (
+    <Sheet title="Notifications">
+      <div className="form">
+        <div className="inbox">
+          {items.map((item) => (
+            <button key={item.id} onClick={() => (item.panel ? open(item.panel) : navigate(item.page!))}>
+              <SymbolTile icon={item.icon} tone={item.tone} />
+              <span>
+                <strong>{item.title}</strong>
+                <small>{item.text}</small>
+              </span>
+              {!initial.includes(item.id) && <i className="online-dot" />}
+              <ChevronRight size={17} />
+            </button>
+          ))}
+          {!items.length && (
+            <Empty
+              icon={Bell}
+              title="You’re all caught up."
+              body="Task reminders and goal updates will appear here."
+            />
+          )}
+        </div>
+        {device && !sample && (
+          <Button tone="soft" onClick={() => open({ kind: 'settings' })}>
+            <BellRing size={16} />
+            {permission && data.reminders ? 'Manage reminders' : 'Set up reminders'}
+          </Button>
+        )}
+      </div>
+    </Sheet>
+  )
+}
+function Header() {
+  const { page, navigate, data, today, open, sample, changeSpace } = useApp()
+  const unread = alerts(data, today).some((x) => !data.seen.includes(x.id))
+  const links = (Object.keys(navIcons) as Page[]).map((p) => {
+    const Icon = navIcons[p]
+    return (
+      <a
+        className={'nav-link nav-' + p + (extra.includes(p) ? ' nav-extra' : '')}
+        key={p}
+        href={'#' + p}
+        aria-current={p === page ? 'page' : undefined}
+        onClick={(e) => {
+          if (!e.ctrlKey && !e.metaKey) {
+            e.preventDefault()
+            navigate(p)
+          }
+        }}
+      >
+        <Icon size={19} strokeWidth={2.05} />
+        <span>{pageNames[p]}</span>
+      </a>
+    )
+  })
+  return (
+    <header className="topbar">
+      <div className="wrap topbar-inner">
+        <a
+          className="logo"
+          href="#today"
+          aria-label="Daybloom home"
+          onClick={(e) => {
+            e.preventDefault()
+            navigate('today')
+          }}
+        >
+          <img alt="" width={39} height={39} src="/bloom.svg" />
+          Daybloom
+        </a>
+        <nav className="nav" aria-label="Main">
+          {links}
+        </nav>
+        <div className="account">
+          {sample && (!data.timer || page === 'today') && (
+            <button
+              className="sample-mode"
+              aria-label="Sample day, switch to my journal"
+              onClick={() => (hasJournal() ? changeSpace(false) : open({ kind: 'start' }))}
+            >
+              Sample
+            </button>
+          )}
+          {page !== 'today' && data.timer && <FocusButton mini />}
+          <IconButton
+            label="All tools"
+            className={'tools-button ' + (extra.includes(page) ? 'current' : '')}
+            onClick={() => open({ kind: 'tools' })}
+          >
+            <LayoutGrid size={21} />
+          </IconButton>
+          <IconButton
+            label={unread ? 'Notifications, unread' : 'Notifications'}
+            className="bell"
+            onClick={() => open({ kind: 'inbox' })}
+          >
+            <Bell size={22} />
+            {unread && <i />}
+          </IconButton>
+          <ProfileMenu />
+        </div>
+      </div>
+    </header>
+  )
+}
+function Shortcuts() {
+  const { data, today, navigate } = useApp()
+  const year = today.slice(0, 4)
+  const habits = dailyHabits(data.growth, today)
+  const meals = new Set(data.diet.entries.filter((e) => e.day === today).map((e) => e.meal)).size
+  const plans = data.growth.plans.filter((p) => p.year === year)
+  const buttons = [
+    [
+      'habits',
+      'Habits',
+      'purple',
+      habits.count ? habits.done + ' of ' + habits.count + ' done' : 'Build a routine',
+    ],
+    [
+      'food',
+      'Food diary',
+      'orange',
+      meals ? meals + (meals === 1 ? ' meal' : ' meals') + ' logged' : 'Log a meal',
+    ],
+    ['tally', 'Tally', 'green', 'Spending & savings'],
+    [
+      'year',
+      year + ' plan',
+      'blue',
+      plans.length ? plans.filter(complete).length + ' of ' + plans.length + ' complete' : 'Plan your year',
+    ],
+  ] as const
+  return (
+    <section className="shortcuts" aria-label="Journal shortcuts">
+      {buttons.map(([key, title, tone, summary]) => (
+        <button type="button" key={key} onClick={() => navigate(key)}>
+          <SymbolTile icon={navIcons[key]} tone={tone} size={19} />
+          <span>
+            <strong>{title}</strong>
+            <small>{summary}</small>
+          </span>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+    </section>
+  )
+}
+function Dashboard() {
+  const { data, now, open, today } = useApp()
+  const name = data.name.trim().split(' ')[0]
+  return (
+    <div className="dashboard">
+      <section className="hero">
+        <div className="hero-inner">
+          <div className="date">
+            <CalendarDays size={17} />
+            {formatDate(today)}
+          </div>
+          <h1>
+            {greeting(now)}
+            {name ? (
+              <>
+                , <span>{name}!</span>
+              </>
+            ) : (
+              '!'
+            )}
+          </h1>
+          <div className="actions">
+            <FocusButton />
+            <Button className="checkin-btn" tone="outline" onClick={() => open({ kind: 'checkin' })}>
+              <Heart size={18} /> Check in
+            </Button>
+          </div>
+        </div>
+      </section>
+      <Shortcuts />
+      <div className="day-grid">
+        <ScreenCard />
+        <TaskCard />
+        <HealthCard />
+        <BloomCard />
+      </div>
+    </div>
+  )
+}
+function Panels({ panel }: { panel: Panel }) {
+  switch (panel.kind) {
+    case 'tools':
+      return <ToolsSheet />
+    case 'limit':
+      return <LimitSheet {...panel} />
+    case 'pause':
+      return <PauseSheet />
+    case 'private':
+      return <PrivateSheet guide={panel.guide} />
+    case 'habit':
+      return <HabitSheet {...panel} />
+    case 'habitLog':
+      return <HabitLogSheet {...panel} />
+    case 'plan':
+      return <PlanSheet {...panel} />
+    case 'review':
+      return <ReviewSheet year={panel.year} />
+    case 'note':
+      return <NoteSheet day={panel.day} />
+    case 'food':
+      return <FoodSheet {...panel} />
+    case 'profileFood':
+      return <NutritionProfileSheet />
+    case 'recipe':
+      return <RecipeSheet day={panel.day} meal={panel.meal} />
+    case 'transaction':
+      return <TransactionSheet {...panel} />
+    case 'budget':
+      return <BudgetSheet />
+    case 'savings':
+      return <SavingsSheet goal={panel.goal} initial={panel.target} suggested={panel.suggested} />
+    case 'checkin':
+      return <CheckinSheet day={panel.date} field={panel.field} />
+    case 'task':
+      return <TaskSheet draft={panel.task} />
+    case 'usage':
+      return <UsageSheet date={panel.date} />
+    case 'settings':
+      return <SettingsSheet section={panel.section} />
+    case 'about':
+      return <AboutBloom />
+    case 'access':
+      return <AccessSheet />
+    case 'start':
+    case 'welcome':
+      return <StartSheet welcome={panel.kind === 'welcome'} />
+    case 'inbox':
+      return <Inbox />
+    case 'focus':
+      return <FocusSheet minutes={panel.minutes} taskId={panel.taskId} />
+    case 'timerDone':
+      return <TimerDone />
+    case 'import':
+      return <RestoreSheet records={panel.records} />
+    case 'reset':
+      return <EraseSheet />
+  }
+}
+export default function App() {
+  const { page, panel, sample, changeSpace, open, status } = useApp()
+  const Component = {
+    today: Dashboard,
+    screen: ScreenPage,
+    tasks: TasksPage,
+    health: HealthPage,
+    bloom: BloomPage,
+    tally: TallyPage,
+    food: FoodPage,
+    habits: HabitsPage,
+    calendar: CalendarPage,
+    year: YearPage,
+  }[page]
+  return (
+    <>
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+      >
+        Skip to content
+      </a>
+      <Header />
+      <main className="wrap" id="main" tabIndex={-1}>
+        <Component key={sample ? 'sample' : 'personal'} />
+        {sample ? (
+          <footer className="sample-footer">
+            <span>Exploring a sample day</span>
+            <button onClick={() => (hasJournal() ? changeSpace(false) : open({ kind: 'start' }))}>
+              {hasJournal() ? 'Return to my journal' : 'Start my journal'}
+              <ArrowRight size={14} />
+            </button>
+          </footer>
+        ) : (
+          <footer className="personal-footer">
+            <LockKeyhole size={14} />
+            Stored on this device<span>·</span>
+            <LinkButton arrow={false} onClick={() => open({ kind: 'access' })}>
+              {status === 'connected'
+                ? 'Android connected'
+                : status === 'web'
+                  ? 'Manual tracking'
+                  : 'Connect Android'}
+            </LinkButton>
+          </footer>
+        )}
+      </main>
+      {panel && <Panels key={panel.kind} panel={panel} />}
+    </>
+  )
+}

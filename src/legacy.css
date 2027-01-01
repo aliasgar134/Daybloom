@@ -1,0 +1,152 @@
+/* Android 10 may ship a WebView with grid gaps but no flex gaps.
+   Supply equivalent spacing only on those installations. */
+.no-flex-gap .form > * + *,
+.no-flex-gap .focus-setup > * + * {
+  margin-top: 17px;
+}
+.no-flex-gap .form > .form-footer,
+.no-flex-gap .focus-setup > .form-footer {
+  margin-top: 18px;
+}
+.no-flex-gap .food-search > * + * {
+  margin-top: 12px;
+}
+.no-flex-gap .stack > * + * {
+  margin-top: var(--gap);
+}
+.no-flex-gap .actions > * + *,
+.no-flex-gap .usage-summary > * + *,
+.no-flex-gap .trend-line > * + *,
+.no-flex-gap .account > * + *,
+.no-flex-gap .sheet-head > * + * {
+  margin-left: 8px;
+}
+.no-flex-gap .logo img,
+.no-flex-gap .text-label > span:first-child,
+.no-flex-gap .week-dates svg,
+.no-flex-gap .date-switch > button:first-child,
+.no-flex-gap .tally-total .spread svg,
+.no-flex-gap .title-inner > .symbol,
+.no-flex-gap .date svg,
+.no-flex-gap .meal-head > .symbol,
+.no-flex-gap .habit-heading > .symbol {
+  margin-right: 8px;
+}
+.no-flex-gap .meal-head > span + .icon-button,
+.no-flex-gap .text-label > svg:last-child,
+.no-flex-gap .date-switch > button:last-child,
+.no-flex-gap .counter > * + *,
+.no-flex-gap .habit-heading > .icon-button {
+  margin-left: 6px;
+}
+.no-flex-gap .title-inner h2 + * {
+  margin-left: 6px;
+}
+.no-flex-gap .btn > svg:first-child,
+.no-flex-gap .link-button > svg:first-child,
+.no-flex-gap .with-icon > svg:first-child,
+.no-flex-gap .task-time > svg:first-child,
+.no-flex-gap .macro-grid span:before {
+  margin-right: 6px;
+}
+.no-flex-gap .btn > svg:last-child,
+.no-flex-gap .link-button > svg:last-child,
+.no-flex-gap .with-icon > svg:last-child {
+  margin-left: 6px;
+}
+.no-flex-gap .chips button,
+.no-flex-gap .chat-chips button,
+.no-flex-gap .row-actions-inline > * {
+  margin: 3px;
+}
+.no-flex-gap .app-line > * + *,
+.no-flex-gap .app-limit > * + *,
+.no-flex-gap .list-line > * + *,
+.no-flex-gap .note-card > * + *,
+.no-flex-gap .setting-link > * + *,
+.no-flex-gap .plan-steps button > * + *,
+.no-flex-gap .step-edit > * + * {
+  margin-left: 9px;
+}
+.no-flex-gap .shortcuts .symbol {
+  margin-bottom: 3px;
+}
+.no-flex-gap .day-marks span + span {
+  margin-top: 7px;
+}
+.no-flex-gap .meal .list-line small,
+.no-flex-gap .food-hit small {
+  margin-top: 4px;
+}
+.no-flex-gap .energy-ring {
+  margin-right: 14px;
+}
+.no-flex-gap .app-breakdown > * + * {
+  margin-top: 16px;
+}
+.no-flex-gap .segments button + button {
+  margin-left: 3px;
+}
+.no-flex-gap .sheet-head h2 {
+  line-height: 1.3;
+}
+.no-flex-gap .date-switch {
+  justify-content: space-between;
+}
+.no-flex-gap .date-select {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+.no-flex-gap .spread {
+  align-items: center;
+}
+.no-flex-gap .form .setting-link .switch {
+  margin-left: auto;
+}
+.no-flex-gap .hero h1 {
+  font-size: 28px;
+}
+.no-flex-gap .actions .btn {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.no-flex-gap .task-content .task-name > span,
+.no-flex-gap .task-sub {
+  word-break: break-word;
+}
+.no-flex-gap .task-content,
+.no-flex-gap input,
+.no-flex-gap .search,
+.no-flex-gap .btn,
+.no-flex-gap .icon-button {
+  min-width: 0;
+}
+.no-flex-gap .hero .actions {
+  width: max-content;
+}
+.no-flex-gap .card-title {
+  text-align: left;
+}
+@media (max-width: 380px) {
+  .no-flex-gap .actions > * + *,
+  .no-flex-gap .account > * + * {
+    margin-left: 4px;
+  }
+  .no-flex-gap .account .icon-button {
+    width: 32px;
+  }
+  .no-flex-gap .hero h1 {
+    font-size: 24px;
+  }
+  .no-flex-gap .actions .btn {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+  .no-flex-gap .year-page .page-head .btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .no-flex-gap .task-filters .actions > * + * {
+    margin-left: 5px;
+  }
+}

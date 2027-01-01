@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.daybloom.test">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
+    <application android:label="Daybloom device checks" android:allowBackup="false" />
+    <instrumentation android:name="app.daybloom.DeviceChecks" android:targetPackage="app.daybloom" android:label="Daybloom checks" />
+</manifest>

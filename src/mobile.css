@@ -1,0 +1,1723 @@
+/* Narrow desktop, short screens and tablets */
+@media (min-width: 1001px) and (max-height: 940px) {
+  :root {
+    --header: 72px;
+    --gap: 18px;
+    --pad: 22px;
+  }
+  #main {
+    padding-top: 21px;
+  }
+  .hero {
+    min-height: clamp(195px, 17.4vw, 218px);
+    background-position: center 63%;
+  }
+  .hero h1 {
+    font-size: clamp(36px, 3.2vw, 44px);
+    margin: 9px 0 23px;
+  }
+  .task-card,
+  .screen-card {
+    min-height: 330px;
+  }
+  .task-row.compact {
+    min-height: 42px;
+  }
+  .compact .task-content {
+    min-height: 41px;
+  }
+  .task-footer {
+    min-height: 49px;
+  }
+  .usage-summary {
+    margin-top: 11px;
+  }
+  .chart {
+    min-height: 89px;
+    margin-block: 23px 43px;
+  }
+  .top-apps {
+    min-height: 61px;
+  }
+  .health-card,
+  .bloom-card {
+    min-height: 190px;
+  }
+  .bloom-card p {
+    margin-block: 10px 14px;
+    font-size: 15px;
+  }
+  .health-metrics {
+    margin-top: 14px;
+  }
+  .health-stat {
+    min-height: 97px;
+    gap: 8px;
+  }
+}
+@media (min-width: 1001px) and (max-height: 810px) {
+  :root {
+    --header: 66px;
+    --gap: 16px;
+    --pad: 20px;
+  }
+  #main {
+    padding-top: 18px;
+  }
+  .hero {
+    min-height: 195px;
+    background-position: center 61%;
+    background-size: 100% 171%;
+  }
+  .hero h1 {
+    margin: 8px 0 19px;
+    font-size: 39px;
+  }
+  .hero-inner {
+    padding-block: 23px;
+  }
+  .hero .btn {
+    min-height: 41px;
+    font-size: 14px;
+    padding: 10px 19px;
+  }
+  .screen-card,
+  .task-card {
+    min-height: 316px;
+  }
+  .task-row.compact,
+  .compact .task-content {
+    min-height: 40px;
+  }
+  .task-footer {
+    min-height: 46px;
+  }
+  .usage-summary {
+    margin-top: 8px;
+  }
+  .total-time {
+    font-size: 34px;
+  }
+  .top-apps {
+    min-height: 58px;
+  }
+  .chart {
+    min-height: 83px;
+    margin-block: 22px 42px;
+  }
+  .bloom-card p {
+    margin-block: 10px 14px;
+  }
+  .health-metrics {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 1199px) {
+  :root {
+    --pad: 21px;
+    --gap: 18px;
+  }
+  .wrap {
+    width: 93%;
+  }
+  .nav {
+    gap: 3px;
+  }
+  .nav-link {
+    font-size: 14px;
+    padding: 11px 12px;
+    gap: 7px;
+  }
+  .account {
+    gap: 12px;
+    min-width: auto;
+  }
+  .task-content {
+    grid-template-columns: minmax(0, 1fr) auto 82px;
+    gap: 11px;
+  }
+  .task-row.compact {
+    gap: 6px;
+  }
+  .task-name {
+    font-size: 14.5px;
+  }
+  .top-app {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .app-time {
+    font-size: 13px;
+  }
+  .health-metrics {
+    gap: 9px;
+  }
+  .health-stat {
+    padding: 14px 11px;
+  }
+  .health-stat strong {
+    font-size: 18px;
+  }
+  .metric-label {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .bloom-card {
+    background-size: 100% 100%;
+  }
+  .bloom-card p {
+    font-size: 15px;
+  }
+}
+@media (max-width: 1050px) {
+  .logo {
+    font-size: 22px;
+  }
+  .logo img {
+    height: 33px;
+    width: 33px;
+  }
+  .nav-link {
+    font-size: 14px;
+    gap: 5px;
+    padding: 11px 10px;
+  }
+  .nav-link svg {
+    width: 17px;
+  }
+  .account {
+    gap: 9px;
+  }
+  .profile-button > svg {
+    display: none;
+  }
+  .title-inner {
+    gap: 9px;
+  }
+  .card-title h2 {
+    font-size: 18.5px;
+  }
+  .symbol {
+    width: 35px;
+    height: 35px;
+    border-radius: 12px;
+  }
+  .task-count {
+    margin: 0;
+    font-size: 12px;
+  }
+  .task-time {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .task-content {
+    gap: 9px;
+    grid-template-columns: minmax(0, 1fr) auto 76px;
+  }
+  .tag {
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+  .task-card .add-task {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  .app-title {
+    display: none;
+  }
+  .top-app {
+    gap: 9px;
+    font-size: 14px;
+  }
+  .app-time {
+    font-size: 14px;
+    font-weight: 550;
+    color: var(--body);
+  }
+  .row-actions .icon-button {
+    width: 29px;
+  }
+  .health-stat strong {
+    font-size: 17px;
+  }
+  .health-stat {
+    gap: 8px;
+    padding: 13px 9px;
+    min-height: 96px;
+  }
+  .bloom-card p {
+    width: 70%;
+    font-size: 14px;
+  }
+  .hero-inner {
+    width: 65%;
+  }
+  .health-metrics {
+    gap: 7px;
+  }
+  .prompts button {
+    gap: 8px;
+    padding: 16px 12px;
+  }
+  .message {
+    max-width: 97%;
+  }
+  .chat-intro h2 {
+    font-size: 23px;
+  }
+  .chat-intro p {
+    font-size: 14px;
+  }
+}
+@media (max-width: 945px) {
+  :root {
+    --pad: 18px;
+    --gap: 15px;
+    --header: 67px;
+    --round: 19px;
+  }
+  .wrap {
+    width: 94%;
+  }
+  #main {
+    padding-top: 18px;
+  }
+  .page-grid,
+  .day-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .nav-link {
+    padding: 9px 11px;
+    font-size: 13.5px;
+  }
+  .nav-link svg {
+    display: none;
+  }
+  .nav-link.nav-bloom svg {
+    display: block;
+  }
+  .profile .avatar,
+  .bell {
+    height: 36px;
+    width: 36px;
+  }
+  .bell svg {
+    width: 19px;
+  }
+  .bell i {
+    right: 5px;
+    top: 5px;
+  }
+  .logo {
+    font-size: 21px;
+    gap: 6px;
+  }
+  .live-timer {
+    font-size: 13px;
+    padding: 6px 11px;
+  }
+  .live-timer svg {
+    display: none;
+  }
+  .hero {
+    min-height: 190px;
+  }
+  .hero h1 {
+    font-size: 31px;
+    letter-spacing: -1.3px;
+    margin: 10px 0 22px;
+  }
+  .hero-inner {
+    padding: 26px 3.6%;
+  }
+  .hero .btn {
+    font-size: 13.5px;
+    min-height: 40px;
+    padding: 10px 16px;
+  }
+  .date {
+    font-size: 14px;
+    gap: 7px;
+  }
+  .card-title h2 {
+    font-size: 17px;
+    letter-spacing: -0.4px;
+  }
+  .symbol {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+  .symbol svg {
+    width: 18px;
+  }
+  .title-inner {
+    gap: 8px;
+  }
+  .task-card .add-task {
+    font-size: 12px;
+    padding: 7px 10px;
+    gap: 3px;
+    min-height: 32px;
+  }
+  .task-count {
+    padding: 3px 6px;
+    font-size: 11.5px;
+  }
+  .task-row.compact {
+    min-height: 47px;
+  }
+  .tick {
+    width: 29px;
+  }
+  .tick span {
+    height: 19px;
+    width: 19px;
+  }
+  .tick svg {
+    width: 13px;
+  }
+  .task-content {
+    gap: 7px;
+    grid-template-columns: minmax(0, 1fr) auto 58px;
+  }
+  .task-name {
+    font-size: 13.5px;
+  }
+  .compact .task-time {
+    font-size: 11.5px;
+  }
+  .compact .task-time svg {
+    display: none;
+  }
+  .compact .tag {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .task-card,
+  .screen-card {
+    min-height: 337px;
+  }
+  .task-footer {
+    min-height: 50px;
+  }
+  .link-button {
+    font-size: 13px;
+  }
+  .total-time {
+    font-size: 31px;
+  }
+  .hint {
+    font-size: 12px;
+  }
+  .usage-summary {
+    gap: 10px;
+  }
+  .average-hint {
+    display: none;
+  }
+  .chart {
+    font-size: 11px;
+    margin-left: 34px;
+  }
+  .chart-label {
+    font-size: 11px;
+  }
+  .bar-fill {
+    width: 60%;
+    border-radius: 4px 4px 1px 1px;
+  }
+  .health-card,
+  .bloom-card {
+    min-height: 182px;
+  }
+  .health-stat {
+    padding: 10px 8px 12px;
+    gap: 8px;
+    min-height: 88px;
+    justify-content: space-around;
+  }
+  .health-stat strong {
+    font-size: 16px;
+  }
+  .health-stat small {
+    font-size: 11px;
+  }
+  .health-stat .metric-label {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .health-stat .metric-label svg {
+    width: 15px;
+    height: 15px;
+  }
+  .bloom-card {
+    background-size: auto 93%;
+    background-position: right -24px bottom;
+  }
+  .bloom-card p {
+    font-size: 14px;
+    line-height: 1.43;
+    margin-block: 9px 13px;
+  }
+  .bloom-card .btn {
+    padding: 9px 14px;
+    min-height: 35px;
+    font-size: 13px;
+  }
+  .bloom-title h2 {
+    font-size: 18px;
+  }
+  .bloom-title svg {
+    width: 19px;
+  }
+  .task-filters .actions {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .task-filters .search {
+    flex: 1;
+    max-width: 215px;
+  }
+  .task-filters .search input {
+    flex: 1;
+    min-width: 60px;
+  }
+  .task-filters .segments button {
+    padding-inline: 11px;
+  }
+  .page-head {
+    gap: 10px;
+  }
+  .page-head h1 {
+    font-size: 30px;
+  }
+  .page-head p,
+  .text-label {
+    font-size: 14px;
+  }
+  .trends-card .chips {
+    gap: 6px;
+  }
+  .trends-card .chips button {
+    font-size: 13px;
+    padding: 6px 11px;
+  }
+  .bloom-layout {
+    grid-template-columns: minmax(0, 1fr) 265px;
+  }
+  .prompts button {
+    font-size: 13px;
+  }
+  .prompts button svg:last-child {
+    display: none;
+  }
+  .chat-intro {
+    padding-left: 23px;
+    min-height: 155px;
+    max-height: 180px;
+  }
+  .chat-chips {
+    gap: 5px;
+  }
+  .chat-chips button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .chip {
+    padding-inline: 9px;
+  }
+  .chat-info {
+    flex-direction: column;
+  }
+  .tip-panel p {
+    font-size: 14px;
+  }
+  .tip-panel .btn {
+    padding: 11px 14px;
+  }
+}
+@media (max-width: 799px) {
+  :root {
+    --bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    --pad: 21px;
+    --gap: 16px;
+  }
+  .wrap {
+    width: 92%;
+    max-width: 650px;
+  }
+  #main {
+    padding-bottom: calc(var(--bottom) + 14px);
+  }
+  .nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 11;
+    background: #fffffff7;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    border-top: 1px solid #e4e9df;
+    box-shadow: 0 -4px 18px #40533a05;
+    backdrop-filter: blur(14px);
+    padding: 6px 4px calc(5px + env(safe-area-inset-bottom, 0px));
+    padding: 6px max(4px, calc((100vw - 570px) / 2)) calc(5px + env(safe-area-inset-bottom, 0px));
+    height: var(--bottom);
+  }
+  .nav-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: 11.5px;
+    line-height: 1.1;
+    gap: 4px;
+    padding: 5px 0;
+    position: relative;
+    letter-spacing: -0.22px;
+    color: #58655e;
+    border-radius: 16px;
+    isolation: isolate;
+  }
+  .nav-link[aria-current],
+  .nav-link:hover {
+    background: transparent;
+  }
+  .nav-link[aria-current]::before {
+    content: '';
+    position: absolute;
+    background: #dfefdf;
+    border-radius: 19px;
+    z-index: -1;
+    width: 51px;
+    height: 29px;
+    top: 2px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .nav-bloom[aria-current]::before {
+    background: var(--lilac);
+  }
+  .nav-link svg {
+    height: 21px;
+    width: 21px;
+    display: block;
+    margin: 1px 0 3px;
+  }
+  .account {
+    gap: 15px;
+  }
+  .profile .avatar,
+  .bell {
+    height: 38px;
+    width: 38px;
+  }
+  .logo {
+    font-size: 23px;
+    gap: 7px;
+  }
+  .logo img {
+    width: 33px;
+    height: 33px;
+  }
+  .live-timer svg {
+    display: block;
+  }
+  .hero {
+    min-height: 181px;
+    background-position: center 60%;
+    border-radius: 21px;
+  }
+  .hero-inner {
+    width: 68%;
+    padding: 24px;
+  }
+  .hero h1 {
+    font-size: 30px;
+  }
+  .date {
+    font-size: 13px;
+  }
+  .day-grid,
+  .page-grid,
+  .bloom-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card-title h2,
+  .bloom-title h2 {
+    font-size: 19px;
+  }
+  .card-title {
+    gap: 7px;
+  }
+  .symbol {
+    height: 35px;
+    width: 35px;
+    border-radius: 12px;
+  }
+  .symbol svg {
+    width: 20px;
+    height: 20px;
+  }
+  .title-inner {
+    gap: 10px;
+  }
+  .task-count {
+    font-size: 13px;
+  }
+  .total-time {
+    font-size: 34px;
+  }
+  .hint {
+    font-size: 13px;
+  }
+  .task-card .add-task {
+    padding: 9px 13px;
+    font-size: 13px;
+  }
+  .task-card,
+  .screen-card {
+    min-height: 330px;
+  }
+  .usage-summary {
+    margin-top: 13px;
+    gap: 13px;
+  }
+  .chart {
+    margin-top: 23px;
+    margin-bottom: 42px;
+    min-height: 100px;
+  }
+  .app-title {
+    display: inline;
+  }
+  .top-app {
+    gap: 7px;
+    font-size: 13px;
+  }
+  .app-time {
+    font-size: 13px;
+    font-weight: 450;
+    color: var(--muted);
+  }
+  .top-apps {
+    min-height: 61px;
+  }
+  .chart-label {
+    font-size: 12px;
+  }
+  .task-row.compact {
+    min-height: 50px;
+    gap: 9px;
+  }
+  .task-name {
+    font-size: 15px;
+  }
+  .compact .tag {
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+  .task-content {
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr) auto 86px;
+  }
+  .compact .task-time {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .compact .task-time svg {
+    display: block;
+  }
+  .tick {
+    width: 34px;
+    height: 42px;
+  }
+  .tick span {
+    width: 22px;
+    height: 22px;
+  }
+  .row-actions .icon-button {
+    width: 34px;
+    height: 40px;
+  }
+  .health-metrics {
+    gap: 10px;
+  }
+  .health-stat {
+    padding: 14px 12px;
+  }
+  .health-stat strong {
+    font-size: 19px;
+  }
+  .health-stat .metric-label {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .health-stat .metric-label svg {
+    width: 17px;
+    height: 17px;
+  }
+  .bloom-card {
+    background-position: right bottom;
+    background-size: cover;
+    min-height: 190px;
+  }
+  .bloom-card p {
+    font-size: 15px;
+    max-width: 66%;
+  }
+  .bloom-card .btn {
+    padding: 10px 16px;
+    font-size: 14px;
+    min-height: 38px;
+  }
+  .task-filters .segments {
+    width: 100%;
+  }
+  .task-filters .segments button {
+    flex: 1;
+  }
+  .task-filters .actions {
+    width: 100%;
+    flex: auto;
+    justify-content: space-between;
+  }
+  .task-filters .search {
+    flex: 1;
+    max-width: none;
+  }
+  .task-filters .search input {
+    width: 100%;
+  }
+  .day-group .task-content {
+    grid-template-columns: minmax(0, 1fr) 80px 86px;
+    gap: 12px;
+  }
+  .day-group .task-time {
+    font-size: 13px;
+  }
+  .page-head {
+    min-height: 56px;
+    margin-bottom: 21px;
+  }
+  .page-head .actions {
+    gap: 8px;
+  }
+  .page-head .btn {
+    padding: 11px 16px;
+  }
+  .page {
+    padding-top: 4px;
+  }
+  .bloom-page .page-head {
+    margin-bottom: 17px;
+  }
+  .chat {
+    height: 465px;
+    height: clamp(445px, calc(100vh - 265px), 610px);
+  }
+  @supports (height: 100dvh) {
+    .chat {
+      height: clamp(390px, calc(100dvh - 265px), 610px);
+    }
+  }
+  .chat-intro {
+    padding-left: 24px;
+    max-height: 207px;
+  }
+  .prompts button {
+    font-size: 14px;
+    padding: 16px;
+  }
+  .prompts button svg:last-child {
+    display: block;
+  }
+  .bloom-layout > .stack {
+    display: flex;
+    flex-direction: column;
+  }
+  .tip-panel {
+    position: relative;
+  }
+  .chat-info {
+    flex-direction: row;
+  }
+  .tip-vote {
+    padding-top: 8px;
+    margin-top: 14px;
+  }
+  .toast {
+    bottom: calc(var(--bottom) + 12px);
+  }
+  .settings .hint {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --header: 62px;
+    --pad: 18px;
+    --gap: 15px;
+    --round: 20px;
+  }
+  .wrap {
+    width: calc(100% - 32px);
+  }
+  #main {
+    padding-top: 16px;
+  }
+  .logo {
+    font-size: 21.5px;
+    letter-spacing: -1px;
+  }
+  .logo img {
+    width: 31px;
+    height: 31px;
+  }
+  .bell,
+  .profile .avatar {
+    height: 35px;
+    width: 35px;
+  }
+  .account {
+    gap: 10px;
+  }
+  .hero {
+    background-image: url('/illustrations/morning.webp');
+    background-position: right 56%;
+    min-height: clamp(179px, 47vw, 222px);
+  }
+  .hero-inner {
+    width: 100%;
+    padding: 20px 21px;
+  }
+  .hero h1 {
+    font-size: clamp(25px, 6.85vw, 32px);
+    max-width: 70%;
+    letter-spacing: -1.1px;
+    margin: 10px 0 18px;
+    line-height: 1.17;
+  }
+  .hero h1 > span {
+    display: block;
+    max-width: 100%;
+  }
+  .hero .btn {
+    min-height: 40px;
+    font-size: 13px;
+    padding: 9px 15px;
+    gap: 7px;
+  }
+  .hero .actions {
+    gap: 9px;
+  }
+  .hero .btn svg {
+    width: 15px;
+    height: 15px;
+  }
+  .hero .focus-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+  .date {
+    font-size: 12.5px;
+    gap: 6px;
+  }
+  .date svg {
+    width: 15px;
+    height: 15px;
+  }
+  .screen-card {
+    min-height: 307px;
+  }
+  .screen-card.detail {
+    min-height: 340px;
+  }
+  .screen-card.detail .chart {
+    min-height: 145px;
+  }
+  .chart {
+    margin-left: 30px;
+    margin-right: 0;
+    min-height: 95px;
+  }
+  .app-title {
+    display: none;
+  }
+  .top-app {
+    gap: 9px;
+  }
+  .app-time {
+    font-size: 14px;
+    font-weight: 570;
+    color: #425147;
+  }
+  .card-title h2,
+  .bloom-title h2 {
+    font-size: 18px;
+  }
+  .task-content,
+  .day-group .task-content {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 4px 8px;
+    padding-block: 11px;
+    align-items: center;
+  }
+  .task-row,
+  .task-row.compact {
+    min-height: 63px;
+    gap: 10px;
+  }
+  .task-copy {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .compact .task-name span {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+  .task-content .task-time,
+  .day-group .task-time {
+    grid-column: 1;
+    grid-row: 2;
+    font-size: 12px;
+    gap: 5px;
+  }
+  .task-time svg {
+    width: 13px;
+    height: 13px;
+  }
+  .task-content .tag,
+  .day-group .tag {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    font-size: 11.5px;
+    padding: 4px 9px;
+  }
+  .task-list {
+    margin-top: 6px;
+  }
+  .tick {
+    width: 30px;
+    height: 44px;
+    margin-left: -3px;
+  }
+  .tick span {
+    width: 21px;
+    height: 21px;
+  }
+  .row-actions .icon-button {
+    margin-right: -9px;
+  }
+  .task-footer {
+    min-height: 49px;
+  }
+  .day-group .task-content .task-name {
+    font-size: 15px;
+  }
+  .day-group .task-sub {
+    font-size: 12px;
+  }
+  .task-row:not(.compact) .task-content .tag {
+    grid-row: 1 / 3;
+  }
+  .task-filters .segments button {
+    font-size: 13.5px;
+    padding-inline: 8px;
+  }
+  .health-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+    margin-top: 16px;
+  }
+  .health-stat {
+    padding: 13px 16px;
+    min-height: 97px;
+  }
+  .health-stat strong {
+    font-size: 20px;
+  }
+  .bloom-card {
+    background-size: auto 100%;
+    background-position: calc(100% + 47px) center;
+    min-height: 181px;
+  }
+  .bloom-card p {
+    font-size: 14px;
+    line-height: 1.5;
+    margin-block: 10px 14px;
+  }
+  .page-head .actions {
+    gap: 7px;
+  }
+  .page-head h1 {
+    font-size: 28px;
+    letter-spacing: -1px;
+  }
+  .page-head .btn {
+    min-height: 40px;
+    padding: 10px 15px;
+    font-size: 14px;
+  }
+  .page-head .icon-button {
+    height: 40px;
+    width: 40px;
+  }
+  .page-head p,
+  .text-label {
+    font-size: 13.5px;
+  }
+  .page-head .plan-button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  .page-head .plan-button > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .date-select {
+    min-width: 112px;
+    font-size: 14px;
+  }
+  .toolbar {
+    gap: 7px;
+  }
+  .toolbar .segments button {
+    font-size: 13px;
+    padding: 6px 12px;
+  }
+  .week-dates {
+    font-size: 14px;
+  }
+  .page-grid {
+    margin-top: 14px;
+  }
+  .chat-intro {
+    padding: 19px 35% 19px 20px;
+    gap: 6px;
+    max-height: 175px;
+    min-height: 150px;
+    background-position: calc(100% + 40px) center;
+  }
+  .chat-intro h2 {
+    font-size: 21px;
+    letter-spacing: -0.7px;
+  }
+  .chat-intro p {
+    font-size: 13.5px;
+  }
+  .chat {
+    min-height: 398px;
+    height: auto;
+    max-height: calc(100vh - 240px);
+  }
+  @supports (height: 100dvh) {
+    .chat {
+      max-height: calc(100dvh - 240px);
+    }
+  }
+  .prompts {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding-block: 14px 0;
+  }
+  .prompts button {
+    font-size: 14px;
+    padding: 10px 13px;
+    min-height: 42px;
+    border-radius: 12px;
+  }
+  .prompts button svg:first-child {
+    height: 17px;
+  }
+  .prompts button svg:last-child {
+    height: 16px;
+  }
+  .chat-input {
+    padding: 6px 7px 6px 15px;
+    margin-top: 7px;
+  }
+  .chat-input .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+  .chat-input input,
+  .search input {
+    font-size: 16px;
+  }
+  .chat-input input::placeholder,
+  .search input::placeholder {
+    font-size: 14px;
+  }
+  .chat-chips {
+    flex-wrap: nowrap;
+    overflow: auto;
+    padding-block: 10px 6px;
+    scrollbar-width: none;
+  }
+  .chat-chips button {
+    white-space: nowrap;
+  }
+  .message {
+    margin-top: 15px;
+  }
+  .message > div:last-child {
+    font-size: 14px;
+    padding: 11px 14px;
+  }
+  .message .btn.small {
+    font-size: 13px;
+    padding-inline: 11px;
+  }
+  .message .bloom-avatar {
+    height: 27px;
+    width: 27px;
+  }
+  .message .bloom-avatar svg {
+    width: 15px;
+    height: 15px;
+  }
+  .conversation {
+    flex: 1 1 auto;
+  }
+  .chat-chips {
+    flex: none;
+  }
+  .bloom-page .page-head {
+    margin-bottom: 13px;
+  }
+  .bloom-page h1 {
+    font-size: 26px;
+    gap: 8px;
+  }
+  .bloom-page h1 svg {
+    width: 23px;
+  }
+  .chat-input:focus-within {
+    outline-width: 1.5px;
+  }
+  .sheet {
+    width: 100%;
+    max-width: 100%;
+    position: fixed;
+    bottom: 0;
+    top: auto;
+    margin-bottom: 0;
+    border-radius: 24px 24px 0 0;
+  }
+  .sheet-frame {
+    max-height: 94vh;
+    max-height: 94dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .sheet-head {
+    padding: 16px 16px 12px 20px;
+    min-height: 62px;
+  }
+  .sheet-head h2 {
+    font-size: 20px;
+  }
+  .form,
+  .focus-setup {
+    padding: 8px 20px 22px;
+    gap: 18px;
+  }
+  .form input:not([type='checkbox']),
+  .form select,
+  .form textarea,
+  .focus-setup input:not([type='checkbox']),
+  .focus-setup select {
+    font-size: 16px;
+    padding: 11px;
+    min-height: 46px;
+  }
+  .form input::placeholder,
+  .form textarea::placeholder {
+    font-size: 14px;
+  }
+  .form-footer {
+    margin-bottom: -12px;
+    padding: 12px 0 11px;
+  }
+  .columns {
+    gap: 12px;
+  }
+  .app-inputs {
+    gap: 8px;
+  }
+  .focus-setup .chips {
+    gap: 6px;
+  }
+  .focus-setup .chips button {
+    padding: 7px 10px;
+  }
+  .warning-bar {
+    font-size: 12px;
+  }
+  .sample-footer,
+  .personal-footer {
+    margin-top: 15px;
+    font-size: 12px;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .sample-footer button,
+  .personal-footer button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 465px) {
+  :root {
+    --gap: 14px;
+    --pad: 17px;
+  }
+  .hero-inner {
+    padding: 20px;
+  }
+  .hero h1 {
+    max-width: 71%;
+    text-wrap: wrap;
+  }
+
+  .hero .btn {
+    font-size: 12.5px;
+    padding: 9px 14px;
+  }
+  .hero .actions {
+    gap: 8px;
+  }
+  .title-inner {
+    gap: 9px;
+  }
+  .task-count {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .symbol {
+    width: 33px;
+    height: 33px;
+    border-radius: 11px;
+  }
+  .task-card .add-task {
+    font-size: 12.5px;
+    gap: 3px;
+    min-height: 34px;
+    padding: 7px 10px;
+  }
+  .task-row,
+  .task-row.compact {
+    gap: 8px;
+  }
+  .top-apps {
+    min-height: 60px;
+  }
+  .top-app {
+    gap: 7px;
+  }
+  .top-app svg,
+  .top-app img {
+    height: 23px;
+    width: 23px;
+  }
+  .trend-line {
+    gap: 6px;
+    padding-top: 3px;
+  }
+  .trend-line .hint {
+    font-size: 12px;
+  }
+  .total-time {
+    font-size: 31px;
+  }
+  .change {
+    font-size: 12px;
+    padding: 4px 7px;
+  }
+  .usage-summary {
+    gap: 11px;
+  }
+  .chart-label {
+    font-size: 10.5px;
+  }
+  .screen-card {
+    min-height: 296px;
+  }
+  .screen-card .chart {
+    margin-top: 21px;
+    margin-bottom: 40px;
+  }
+  .drop-select {
+    font-size: 12.5px;
+    gap: 6px;
+    min-height: 32px;
+    padding: 7px 11px;
+  }
+  .bloom-card {
+    background-position: calc(100% + 48px) center;
+  }
+  .bloom-card p {
+    max-width: 65%;
+  }
+  .page-head h1 {
+    font-size: 26px;
+  }
+  .page-head .btn {
+    padding-inline: 13px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .page-head .actions .plan-button {
+    padding: 0;
+  }
+  .page-head p,
+  .text-label {
+    font-size: 13px;
+  }
+  .date-switch {
+    gap: 3px;
+  }
+  .date-select {
+    font-size: 13px;
+    min-width: 100px;
+    padding-inline: 4px;
+  }
+  .date-switch .icon-button {
+    width: 33px;
+    height: 33px;
+  }
+  .toolbar .segments button {
+    font-size: 13px;
+    padding-inline: 10px;
+    min-height: 30px;
+  }
+  .info-tiles > div {
+    gap: 4px 8px;
+  }
+  .info-tiles > div > svg {
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+  }
+  .info-tiles > div > span {
+    font-size: 12px;
+  }
+  .info-tiles > div > strong {
+    font-size: 16px;
+  }
+  .extra-health > div {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .extra-health .btn {
+    font-size: 13px;
+    padding: 8px 11px;
+  }
+  .task-filters .drop-select {
+    font-size: 13px;
+    padding-inline: 11px;
+  }
+  .task-filters .search {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .task-filters .actions {
+    gap: 7px;
+  }
+  .task-filters .segments button {
+    font-size: 12.5px;
+    padding-inline: 5px;
+  }
+  .trends-card .chips button {
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .chat-intro h2 {
+    font-size: 20px;
+  }
+  .chat-intro {
+    padding-right: 33%;
+  }
+  .settings .segments button {
+    padding-inline: 8px;
+  }
+  .mood-options button,
+  .energy-options button {
+    font-size: 11.5px;
+  }
+  .btn {
+    min-height: 43px;
+    font-size: 14px;
+  }
+  .focus-ring {
+    width: 184px;
+    height: 184px;
+  }
+  .focus-ring > svg:first-child {
+    width: 184px;
+    height: 184px;
+  }
+  .welcome .chips button {
+    padding-inline: 11px;
+  }
+}
+@media (max-width: 380px) {
+  .wrap {
+    width: calc(100% - 24px);
+  }
+  :root {
+    --pad: 15px;
+    --gap: 12px;
+  }
+  .hero-inner {
+    padding: 18px 16px;
+  }
+  .hero {
+    min-height: 169px;
+  }
+  .hero h1 {
+    font-size: 24px;
+    letter-spacing: -0.9px;
+    margin: 9px 0 16px;
+  }
+  .hero .btn {
+    font-size: 12px;
+    padding: 9px 12px;
+    gap: 5px;
+    min-height: 38px;
+  }
+  .hero .actions {
+    gap: 7px;
+  }
+  .date {
+    font-size: 12px;
+  }
+  .card-title h2 {
+    font-size: 16.5px;
+  }
+  .task-card .add-task {
+    font-size: 12px;
+    padding: 7px 9px;
+  }
+  .title-inner {
+    gap: 7px;
+  }
+  .nav-link {
+    font-size: 10.5px;
+  }
+  .task-name {
+    font-size: 14px;
+  }
+  .total-time {
+    font-size: 29px;
+  }
+  .top-app {
+    gap: 6px;
+  }
+  .top-app svg,
+  .top-app img {
+    width: 21px;
+    height: 21px;
+  }
+  .app-time {
+    font-size: 13px;
+  }
+  .bloom-card p {
+    font-size: 13.5px;
+  }
+  .trends-card .chips button {
+    padding: 6px 9px;
+  }
+  .form,
+  .focus-setup {
+    padding-inline: 16px;
+  }
+  .energy-options button {
+    font-size: 11px;
+  }
+  .form .columns {
+    gap: 9px;
+  }
+  .focus-actions {
+    gap: 7px;
+  }
+  .focus-actions .btn {
+    padding-inline: 14px;
+  }
+  .date-select {
+    min-width: 93px;
+    font-size: 12.5px;
+  }
+  .toolbar .segments button {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .page-head .btn {
+    padding-inline: 11px;
+  }
+  .task-filters .segments button {
+    font-size: 12px;
+  }
+  .chat-intro {
+    background-position: calc(100% + 49px) center;
+  }
+  .bloom-page .page-head .small {
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  .bloom-page .page-head .actions {
+    gap: 3px;
+  }
+  .page-head h1 {
+    font-size: 24px;
+  }
+  .page-head p,
+  .text-label {
+    font-size: 12px;
+  }
+  .account {
+    gap: 6px;
+  }
+  .live-timer svg {
+    display: none;
+  }
+  .logo {
+    font-size: 20px;
+  }
+  .logo img {
+    width: 28px;
+    height: 28px;
+  }
+}
+@media (max-width: 345px) {
+  .account .bell {
+    border: 0;
+  }
+  .hero .btn {
+    padding-inline: 11px;
+  }
+  .hero .checkin-btn svg {
+    display: none;
+  }
+  .task-count {
+    font-size: 11px;
+  }
+  .task-card .task-count {
+    display: none;
+  }
+  .date svg {
+    display: none;
+  }
+  .top-app {
+    gap: 5px;
+  }
+  .task-card .add-task {
+    padding-inline: 8px;
+  }
+  .card-title h2 {
+    font-size: 16px;
+  }
+  .bloom-card {
+    background-position: calc(100% + 56px) center;
+  }
+  .task-content .tag,
+  .day-group .tag {
+    font-size: 10.5px;
+    padding-inline: 6px;
+  }
+  .task-filters .segments {
+    gap: 0;
+  }
+  .task-filters .segments button {
+    font-size: 11.5px;
+    padding-inline: 4px;
+  }
+  .task-filters .drop-select {
+    font-size: 12px;
+    padding-inline: 8px;
+  }
+  .page-head .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+  .page-head .btn {
+    font-size: 12px;
+  }
+  .page-head h1 {
+    font-size: 22px;
+  }
+  .toolbar .segments button {
+    padding-inline: 6px;
+  }
+  .task-row,
+  .task-row.compact {
+    gap: 6px;
+  }
+  .settings .segments button {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  .nav-link {
+    font-size: 10px;
+  }
+  .mood-options,
+  .energy-options {
+    gap: 4px;
+  }
+  .focus-setup .chips button {
+    padding-inline: 7px;
+  }
+  .btn {
+    padding-inline: 15px;
+  }
+  .avatar {
+    height: 33px;
+    width: 33px;
+  }
+  .form .columns label {
+    font-size: 13px;
+  }
+  .form input:not([type='checkbox']),
+  .form select,
+  .form textarea,
+  .focus-setup input:not([type='checkbox']),
+  .focus-setup select {
+    padding-inline: 8px;
+  }
+  .form label:not(.unit-input) .hint {
+    font-size: 11.5px;
+  }
+  .bloom-page h1 {
+    font-size: 20px;
+  }
+  .info-tiles > div > svg {
+    display: none;
+  }
+  .info-tiles > div {
+    grid-template-columns: 1fr;
+  }
+  .live-timer {
+    font-size: 12px;
+    min-height: 30px;
+    padding: 6px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}

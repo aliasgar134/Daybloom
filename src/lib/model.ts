@@ -1,0 +1,145 @@
+import { freshLedger, type Ledger } from './money.ts'
+import { freshDiet, type Diet } from './food.ts'
+import { freshGrowth, type Growth } from './growth.ts'
+import type { AppLimit } from './limits.ts'
+export const categories = ['Health', 'Work', 'Personal', 'Study', 'Mindfulness'] as const
+export type Category = (typeof categories)[number]
+export type Task = {
+  id: string
+  title: string
+  category: Category
+  day: string
+  time: string
+  duration: number
+  important: boolean
+  done: boolean
+  notes: string
+  planStep?: { goal: string; step: string }
+  series?: { id: string; rule: import('./repetition.ts').RepeatRule }
+  sample?: boolean
+}
+export type TaskDraft = Partial<Task> & { repeat?: import('./repetition.ts').RepeatDraft }
+export const moods = ['Rough', 'Low', 'Okay', 'Good', 'Great'] as const
+export const energyLabels = ['Very low', 'Low', 'Steady', 'High', 'Very high'] as const
+export type Health = {
+  sleep?: number
+  steps?: number
+  water?: number
+  mood?: number
+  energy?: number
+}
+export type Goals = Required<Pick<Health, 'sleep' | 'steps' | 'water'>> & { screen: number }
+export interface UsageApp {
+  name: string
+  minutes: number
+  pkg?: string
+}
+export type Usage = {
+  minutes: number
+  pickups?: number
+  apps: UsageApp[]
+  hourly?: number[]
+  source: 'manual' | 'device' | 'sample'
+  updatedAt?: number
+}
+export type Timer = {
+  seconds: number
+  endsAt: number | null
+  remaining: number
+  taskId?: string
+}
+export type Session = { minutes: number; day: string; task?: string; taskId?: string; finished: number }
+export type TipKind = 'rest' | 'screens' | 'focus' | 'movement' | 'water' | 'checkin' | 'slow' | 'sleep'
+export type Feedback = { kind: TipKind; liked: boolean; context: number[] }
+export interface Data {
+  limits: AppLimit[]
+  limitReminders: boolean
+  growth: Growth
+  diet: Diet
+  ledger: Ledger
+  version: 1
+  name: string
+  avatar: 'alex' | 'initial' | 'flower'
+  goals: Goals
+  tasks: Task[]
+  usage: Record<string, Usage>
+  health: Record<string, Health>
+  timer?: Timer
+  sessions: Session[]
+  feedback: Feedback[]
+  seen: string[]
+  reminders: boolean
+}
+export interface Day {
+  stamp: string
+  now: Date
+  data: Data
+}
+export const defaultGoals: Goals = { sleep: 480, steps: 8000, water: 2000, screen: 240 }
+export const emptyData = (name = ''): Data => ({
+  limits: [],
+  limitReminders: false,
+  growth: freshGrowth(),
+  diet: freshDiet(),
+  ledger: freshLedger(),
+  version: 1,
+  name,
+  avatar: 'initial',
+  goals: { ...defaultGoals },
+  tasks: [],
+  usage: {},
+  health: {},
+  sessions: [],
+  feedback: [],
+  seen: [],
+  reminders: false,
+})
+export function newId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(12))
+  return [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+export function makeTask({ repeat: _draftOnly, ...t }: TaskDraft, stamp: string): Task {
+  return {
+    title: '',
+    id: newId(),
+    category: 'Personal',
+    time: '',
+    day: stamp,
+    duration: 15,
+    done: false,
+    important: false,
+    notes: '',
+    ...t,
+  }
+}
+export function taskOrder(a: Task, b: Task) {
+  return (
+    a.day.localeCompare(b.day) ||
+    (a.time || '25:00').localeCompare(b.time || '25:00') ||
+    Number(b.important) - Number(a.important)
+  )
+}
+export function dailyTasks(data: Data, stamp: string) {
+  return data.tasks.filter((t) => t.day === stamp).sort(taskOrder)
+}
+export function adjustHealth(d: Data, stamp: string, h: Health) {
+  return { ...d, health: { ...d.health, [stamp]: { ...d.health[stamp], ...h } } }
+}
+export function putTask(d: Data, task: Task) {
+  const tasks = d.tasks.some((t) => t.id === task.id)
+    ? d.tasks.map((t) => (t.id === task.id ? task : t))
+    : [...d.tasks, task]
+  const link = task.planStep
+  if (link) {
+    const plans = d.growth.plans.map((p) =>
+      p.id === link.goal
+        ? { ...p, steps: p.steps.map((s) => (s.id === link.step ? { ...s, done: task.done } : s)) }
+        : p,
+    )
+    return { ...d, tasks, growth: { ...d.growth, plans } }
+  }
+  return { ...d, tasks }
+}
+export function addUsage(d: Data, stamp: string, usage: Usage) {
+  return { ...d, usage: { ...d.usage, [stamp]: usage } }
+}
