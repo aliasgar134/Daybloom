@@ -2,7 +2,7 @@
 
 A private planner for everyday life. See where your phone time and money went, track meals and sleep, and choose a few realistic tasks for the day. The Android app works offline, needs no account and has no Internet permission.
 
-[**Download the Android APK**](https://github.com/aliasgar134/Daybloom/releases/latest/download/Daybloom.apk) · [Release notes and checksum](https://github.com/aliasgar134/Daybloom/releases/latest) · [Build from source](#build-from-source)
+[**Download Daybloom 1.2.0 for Android**](https://raw.githubusercontent.com/aliasgar134/Daybloom/downloads/v1.2.0/Daybloom.apk) · [SHA-256 checksum](https://raw.githubusercontent.com/aliasgar134/Daybloom/downloads/v1.2.0/SHA256SUMS.txt) · [Release notes](https://github.com/aliasgar134/Daybloom/releases/latest) · [Build from source](#build-from-source)
 
 <p align="center">
   <img src="docs/today.png" alt="Sample daily dashboard with screen time and tasks" width="30%">
@@ -18,6 +18,8 @@ A private planner for everyday life. See where your phone time and money went, t
 4. Try **Check in** on Today. Record as much or as little as you like. Sleep, energy and mood help Bloom suggest a realistic workload. Tap your avatar to change goals, reminders or data settings.
 
 To update, save a backup first and install the new APK over the existing app. Both builds must have the same signing identity. Uninstalling or clearing app storage erases local entries.
+
+The signed APK and checksum live on the [downloads branch](https://github.com/aliasgar134/Daybloom/tree/downloads/v1.2.0). To verify a download on Linux, save both files in one folder and run `sha256sum --check SHA256SUMS.txt` there. The Android signing certificate has SHA-256 fingerprint `2edd49c1cddd98c1143896adfefa0b476222c21beb98636e12d4dc6a5028235b`.
 
 ## A few things to try
 
