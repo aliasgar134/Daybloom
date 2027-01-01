@@ -293,6 +293,16 @@ function unique<T extends { code: string }>(items: T[]) {
   for (const item of items) if (!byId.has(item.code)) byId.set(item.code, item)
   return [...byId.values()]
 }
+// Immutable snapshots and catalogue objects can be reused for each keystroke.
+// Don't keep removed personal foods alive in a global string index.
+const searchNames = new WeakMap<Food, string>()
+function foodName(food: Food) {
+  const cached = searchNames.get(food)
+  if (cached !== undefined) return cached
+  const name = norm(food.name)
+  searchNames.set(food, name)
+  return name
+}
 export function searchFoods(
   query: string,
   diet: Diet,
@@ -307,7 +317,7 @@ export function searchFoods(
       .map((e) => saved.get(e.code)!),
   )
   const faves = diet.favorites.map((id) => saved.get(id)!)
-  const custom = diet.foods.filter((f) => f.group === -2)
+  const custom = diet.foods.filter((f) => f.group === -2 || f.group === -3)
   const q = norm(query)
   const pool =
     filter === 'favorites'
@@ -321,9 +331,9 @@ export function searchFoods(
   const words = q.split(' ').map((w) => (w.length > 3 ? w.replace(/s$/, '') : w))
   const results = [] as { food: Food; rank: number }[]
   for (const food of pool) {
-    const name = norm(food.name)
-    const alt = aliases[food.code] || ''
-    if (q === food.code) {
+    const name = foodName(food)
+    const alt = Object.prototype.hasOwnProperty.call(aliases, food.code) ? aliases[food.code] : ''
+    if (query.trim() === food.code) {
       results.push({ food, rank: -1 })
       continue
     }
@@ -425,16 +435,17 @@ export function references(p?: NutritionProfile) {
 
 const short = (v: unknown, length: number) =>
   typeof v === 'string' && v.trim().length > 0 && v.length <= length
-function validFood(f: Food) {
+export function validFood(f: Food) {
   return (
     f &&
     short(f.code, 80) &&
     short(f.name, 180) &&
     Number.isInteger(f.group) &&
-    f.group >= -2 &&
+    (f.group >= -2 || (f.group === -3 && f.code.startsWith('recipe-') && !!f.recipe)) &&
     f.group <= 100 &&
     f.nut &&
     typeof f.nut === 'object' &&
+    !Array.isArray(f.nut) &&
     finite(f.nut.kcal, 0, 10000) &&
     Object.entries(f.nut).every(([key, num]) => keys.includes(key as Nutrient) && finite(num, 0, 1000000)) &&
     Array.isArray(f.portions) &&

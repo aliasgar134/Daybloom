@@ -9,8 +9,8 @@ import {
   freshMealPlan,
   groceryList,
   portionGrams,
-  recipeAsFood,
-  recipeNutrients,
+  logPlanned,
+  recipePreview,
   waterFor,
   type MealPlanDay,
   type PlanSlot,
@@ -48,7 +48,9 @@ function useMealPlan() {
   const plan = data.life?.mealPlan ?? freshMealPlan()
   const mutate = (fn: (p: typeof plan) => typeof plan) => {
     if (sample) return toast('Sample space is read-only.')
-    update((d) => (d.life ? { ...d, life: { ...d.life, mealPlan: fn(d.life.mealPlan ?? freshMealPlan()) } } : d))
+    update((d) =>
+      d.life ? { ...d, life: { ...d.life, mealPlan: fn(d.life.mealPlan ?? freshMealPlan()) } } : d,
+    )
   }
   return { plan, mutate }
 }
@@ -62,7 +64,11 @@ export function RecipesCard() {
   const [open, setOpen] = useState<string>('')
 
   function remove(r: Recipe) {
-    mutate((p) => ({ ...p, recipes: p.recipes.filter((x) => x.id !== r.id), plan: p.plan.map((d) => ({ ...d, slots: d.slots.filter((s) => s.recipeId !== r.id) })) }))
+    mutate((p) => ({
+      ...p,
+      recipes: p.recipes.filter((x) => x.id !== r.id),
+      plan: p.plan.map((d) => ({ ...d, slots: d.slots.filter((s) => s.recipeId !== r.id) })),
+    }))
     toast('Recipe removed')
   }
 
@@ -80,13 +86,13 @@ export function RecipesCard() {
       />
       {!plan.recipes.length ? (
         <p className="subtle">
-          A recipe stores its ingredients, its cooked weight and how many portions it makes, so one portion is a real
-          amount of food rather than a guess.
+          A recipe stores its ingredients, its cooked weight and how many portions it makes, so one portion is
+          a real amount of food rather than a guess.
         </p>
       ) : (
         <ul className="recipe-list">
           {plan.recipes.map((r) => {
-            const { nut, partial } = recipeNutrients(r, byCode)
+            const { nut, partial } = recipePreview(r, byCode)
             const portion = portionGrams(r)
             return (
               <li key={r.id}>
@@ -95,9 +101,13 @@ export function RecipesCard() {
                   <small>
                     {r.portions} portion{r.portions === 1 ? '' : 's'} · {precision(portion, 0)} g each
                     {r.cookedGrams ? ` · cooked from ${precision(r.rawGrams, 0)} g raw` : ''} ·{' '}
-                    {nut.kcal ? `${precision(scale(nut, portion).kcal, 0)} kcal a portion` : 'energy unknown'}
+                    {nut ? `${precision(scale(nut, portion).kcal, 0)} kcal a portion` : 'energy unknown'}
                   </small>
-                  {partial.size > 0 && <small className="hint">Some nutrients are not in the source data and stay unlisted.</small>}
+                  {partial.size > 0 && (
+                    <small className="hint">
+                      Some nutrients are not in the source data and stay unlisted.
+                    </small>
+                  )}
                 </button>
                 {!sample && (
                   <button aria-label={`Remove ${r.name}`} onClick={() => remove(r)}>
@@ -170,11 +180,12 @@ function RecipeSheet({
           created: existing?.created ?? today,
         }
       : undefined
-  const preview = draft ? recipeNutrients({ ...draft, id: draft.id }, byCode) : undefined
+  const preview = draft ? recipePreview(draft, byCode) : undefined
 
   function save() {
     if (!draft) return setError('Add a name and at least one ingredient.')
-    if (parts.some((p) => !(p.grams > 0 && p.grams <= 5000))) return setError('Each ingredient needs a weight in grams.')
+    if (parts.some((p) => !(p.grams > 0 && p.grams <= 5000)))
+      return setError('Each ingredient needs a weight in grams.')
     onSave({ ...draft, id: existing?.id ?? newId(), created: existing?.created ?? today })
   }
 
@@ -189,7 +200,13 @@ function RecipeSheet({
       >
         <label>
           Recipe name
-          <input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Dal tadka" required />
+          <input
+            value={name}
+            maxLength={120}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Dal tadka"
+            required
+          />
         </label>
         <label>
           Add an ingredient
@@ -229,7 +246,9 @@ function RecipeSheet({
                   max={5000}
                   aria-label={`${byCode.get(p.code)?.name ?? p.code} grams`}
                   value={p.grams}
-                  onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, grams: Number(e.target.value) } : x)))}
+                  onChange={(e) =>
+                    setParts(parts.map((x, j) => (j === i ? { ...x, grams: Number(e.target.value) } : x)))
+                  }
                 />
                 <button
                   type="button"
@@ -256,8 +275,8 @@ function RecipeSheet({
           />
         </label>
         <p className="hint">
-          Water boils off and rice swells, so the cooked dish rarely weighs what the raw ingredients did. Leaving this
-          blank means the cooked weight is the raw weight, and the screen says so.
+          Water boils off and rice swells, so the cooked dish rarely weighs what the raw ingredients did.
+          Leaving this blank means the cooked weight is the raw weight, and the screen says so.
         </p>
         <label>
           Portions the cooked dish makes
@@ -275,13 +294,21 @@ function RecipeSheet({
             <div className="spread">
               <span>One portion</span>
               <strong>
-                {precision(portionGrams(draft), 0)} g · {precision(scale(preview.nut, portionGrams(draft)).kcal, 0)} kcal
+                {precision(portionGrams(draft), 0)} g ·{' '}
+                {preview.nut
+                  ? precision(scale(preview.nut, portionGrams(draft)).kcal, 0) + ' kcal'
+                  : 'Check ingredients'}
               </strong>
             </div>
             <small>
-              Cooked yield {draft.cookedGrams ? `${precision(draft.cookedGrams, 0)} g from ${precision(draft.rawGrams, 0)} g raw` : 'same as raw (no cooked weight entered)'}
+              Cooked yield{' '}
+              {draft.cookedGrams
+                ? `${precision(draft.cookedGrams, 0)} g from ${precision(draft.rawGrams, 0)} g raw`
+                : 'same as raw (no cooked weight entered)'}
             </small>
-            {preview.partial.size > 0 && <p className="hint">Nutrients missing from the source data stay unlisted.</p>}
+            {preview.partial.size > 0 && (
+              <p className="hint">Nutrients missing from the source data stay unlisted.</p>
+            )}
           </div>
         )}
         {!byCode.size && <p className="hint">The offline food library is still loading.</p>}
@@ -322,43 +349,27 @@ export function MealPlanCard({ day }: { day: string }) {
   }
 
   function logSlot(slot: PlanSlot) {
-    const recipe = slot.recipeId ? plan.recipes.find((r) => r.id === slot.recipeId) : undefined
-    if (slot.recipeId) {
-      if (!recipe) return
-      const food = recipeAsFood(recipe, byCode)
-      if (!food) return
-      const portions = Math.max(1, slot.portions ?? 1)
-      update((d) => {
-        const existing = d.diet.foods.some((f) => f.code === food.code)
-        const entry = { id: newId(), day, meal: slot.meal, code: food.code, grams: precision(food.portions[0][1] * portions, 2), portion: 0 }
-        return {
-          ...d,
-          diet: {
-            ...d.diet,
-            foods: existing ? d.diet.foods.map((f) => (f.code === food.code ? food : f)) : [...d.diet.foods, food],
-            entries: [...d.diet.entries, entry],
-          },
-        }
-      })
-      toast(`Logged ${portions} portion${portions === 1 ? '' : 's'} of ${recipe.name}`)
-    } else if (slot.code && slot.grams) {
-      const food = byCode.get(slot.code)
-      if (!food) return
-      update((d) => ({
-        ...d,
-        diet: {
-          ...d.diet,
-          foods: d.diet.foods.some((f) => f.code === food.code) ? d.diet.foods : [...d.diet.foods, food],
-          entries: [...d.diet.entries, { id: newId(), day, meal: slot.meal, code: slot.code!, grams: slot.grams! }],
-        },
-      }))
-      toast(`Logged ${food.name}`)
-    }
+    if (sample) return
+    const recipe = plan.recipes.find((r) => r.id === slot.recipeId)
+    const id = newId()
+    const logged = logPlanned(data.diet, day, slot, recipe, byCode, id)
+    if (!logged) return toast('Check the food, ingredients and weight before logging.')
+    update((d) => {
+      const next = logPlanned(d.diet, day, slot, recipe, byCode, id)
+      return next ? { ...d, diet: next.diet } : d
+    })
+    toast('Logged ' + logged.food.name, () =>
+      update((d) => ({ ...d, diet: { ...d.diet, entries: d.diet.entries.filter((e) => e.id !== id) } })),
+    )
   }
 
   return (
     <section className="card meal-plan-card">
-      <CardTitle icon={BookOpen} tone="green" title={`Meal plan · ${formatDate(day, { month: 'short', day: 'numeric' })}`} />
+      <CardTitle
+        icon={BookOpen}
+        tone="green"
+        title={`Meal plan · ${formatDate(day, { month: 'short', day: 'numeric' })}`}
+      />
       {dayPlan?.slots.length ? (
         <ul className="plan-slots">
           {dayPlan.slots.map((s, i) => {
@@ -367,7 +378,10 @@ export function MealPlanCard({ day }: { day: string }) {
             return (
               <li key={i}>
                 <span>
-                  <strong>{s.meal}</strong> · {recipe ? `${recipe.name}${portions > 1 ? ` × ${portions}` : ''}` : byCode.get(s.code ?? '')?.name ?? 'Food'}
+                  <strong>{s.meal}</strong> ·{' '}
+                  {recipe
+                    ? `${recipe.name}${portions > 1 ? ` × ${portions}` : ''}`
+                    : (byCode.get(s.code ?? '')?.name ?? 'Food')}
                 </span>
                 {!sample && (
                   <span className="row">
@@ -380,7 +394,9 @@ export function MealPlanCard({ day }: { day: string }) {
                         mutate((p) => ({
                           ...p,
                           plan: p.plan
-                            .map((d) => (d.day === day ? { ...d, slots: d.slots.filter((_, j) => j !== i) } : d))
+                            .map((d) =>
+                              d.day === day ? { ...d, slots: d.slots.filter((_, j) => j !== i) } : d,
+                            )
                             .filter((d) => d.slots.length),
                         }))
                       }
@@ -398,14 +414,22 @@ export function MealPlanCard({ day }: { day: string }) {
       )}
       {!sample && (
         <div className="row plan-add">
-          <select aria-label="Meal for the planned dish" value={slotMeal} onChange={(e) => setSlotMeal(e.target.value as Meal)}>
+          <select
+            aria-label="Meal for the planned dish"
+            value={slotMeal}
+            onChange={(e) => setSlotMeal(e.target.value as Meal)}
+          >
             {meals.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
             ))}
           </select>
-          <select aria-label="Recipe to plan" value={pickRecipe} onChange={(e) => setPickRecipe(e.target.value)}>
+          <select
+            aria-label="Recipe to plan"
+            value={pickRecipe}
+            onChange={(e) => setPickRecipe(e.target.value)}
+          >
             <option value="">Choose a recipe…</option>
             {plan.recipes.map((r) => (
               <option key={r.id} value={r.id}>
@@ -460,8 +484,8 @@ export function GroceryListCard({ days }: { days: string[] }) {
           <p className="hint small">
             Quantities come from the ingredients of the planned recipes between{' '}
             {formatDate(days[0], { month: 'short', day: 'numeric' })} and{' '}
-            {formatDate(days[days.length - 1], { month: 'short', day: 'numeric' })}. Yields are estimates; buy to the
-            nearest packet.
+            {formatDate(days[days.length - 1], { month: 'short', day: 'numeric' })}. Yields are estimates; buy
+            to the nearest packet.
           </p>
         </>
       )}
@@ -516,7 +540,10 @@ export function WaterGoalCard({ day }: { day: string }) {
               const now = waterFor(plan, day)
               update((d) => {
                 const current = d.health[day]?.water || 0
-                return { ...d, health: { ...d.health, [day]: { ...d.health[day], water: current + Math.max(0, now) } } }
+                return {
+                  ...d,
+                  health: { ...d.health, [day]: { ...d.health[day], water: current + Math.max(0, now) } },
+                }
               })
               mutate((p) => ({ ...p, water: { ...p.water, [day]: 0 } }))
               toast('Moved today’s water into the health log')
@@ -528,8 +555,8 @@ export function WaterGoalCard({ day }: { day: string }) {
         </div>
       )}
       <p className="hint small">
-        The target is the same daily water goal set in Settings. Nothing here changes the water already in your health
-        log unless you press “Move to health log”.
+        The target is the same daily water goal set in Settings. Nothing here changes the water already in
+        your health log unless you press “Move to health log”.
       </p>
     </section>
   )
