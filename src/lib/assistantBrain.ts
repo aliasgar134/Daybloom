@@ -121,6 +121,26 @@ export function parseDayToken(token: string | undefined, fallback: string) {
   return fallback
 }
 
+const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const monthRx = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+// "3 jan", "3rd january", "jan 3", "january 3rd". Year defaults to the year of today.
+// Numeric forms such as 3/1 are not read: they could be day-first or month-first.
+export function explicitDate(text: string, today: string): { day: string; span: string } | undefined {
+  const a = text.match(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?' + monthRx + '\\b(?:\\s+(\\d{4}))?', 'i'))
+  const b = text.match(new RegExp('\\b' + monthRx + '\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?', 'i'))
+  const m = a ?? b
+  if (!m) return undefined
+  const dayNum = Number(a ? m[1] : m[2])
+  const monName = (a ? m[2] : m[1]).slice(0, 3).toLowerCase()
+  const month = monthNames.indexOf(monName) + 1
+  const year = Number((a ? m[3] : m[3]) || today.slice(0, 4))
+  if (!month || dayNum < 1 || dayNum > 31) return undefined
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`
+  // Reject 31 Feb and similar: the round trip must give the same date back.
+  if (dateOf(iso).getDate() !== dayNum) return undefined
+  return { day: iso, span: m[0] }
+}
+
 export function parseTimeToken(hour: string, minute: string | undefined, ampm: string | undefined, hint?: string) {
   let h = Number(hour)
   const m = minute ? minute.padStart(2, '0') : '00'
@@ -166,7 +186,7 @@ export function parseAmount(phrase: string): number | undefined {
 }
 
 const splitRx =
-  /\s*(?:[.;]\s+|,\s*(?=[^,]*?\b(?:ate|had|drank|spent|paid|bought|studied|slept|woke|want to|plan to|need to|did|felt|will|read|logged|walked|received|got)\b)|\s+(?:and then|and i|then)\s+|\s+and\s+(?=\d*\s*(?:i\s+)?(?:ate|had|drank|spent|paid|bought|studied|slept|woke|want|plan|need|did|felt|will|read|log|walk|run|receive|get|work|study|call|send|buy|finish|complete|prepare|write|submit|make|do|go|check|review|revise|practise|practice|attend|meet|fix|clean|watch|learn|exercise|meditate|start|begin)\b))/i
+  /\s*(?:[.;]\s+|,\s*(?=[^,]*?\b(?:ate|had|drank|spent|paid|bought|studied|slept|woke|want to|plan to|need to|did|felt|will|read|logged|walked|received|got|remind|reminded|study|call|email|send|buy|book|finish|complete|submit|attend|meet|revise|practi[cs]e|prepare|write|work|review|visit|go|clean|wash|fix)\b)|\s+(?:and then|and i|then)\s+|\s+and\s+(?=\d*\s*(?:i\s+)?(?:ate|had|drank|spent|paid|bought|studied|slept|woke|want|plan|need|did|felt|will|read|log|walk|run|receive|get|work|study|call|send|buy|finish|complete|prepare|write|submit|make|do|go|check|review|revise|practise|practice|attend|meet|fix|clean|watch|learn|exercise|meditate|start|begin)\b))/i
 export function clauseSplit(text: string): string[] {
   const parts = text
     .split(splitRx)
@@ -186,7 +206,12 @@ export function parsePlan(input: string, today: string): BloomPlan {
   const dayMatch = original.match(
     /\b(?:on\s+)?(the day after tomorrow|day after tomorrow|tomorrow|today|tonight|yesterday|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i,
   )
-  const globalDay = parseDayToken(dayMatch?.[1], today)
+  // A day word sets the default only when it is in the opening clause ("tomorrow I
+  // want to study and work"). Otherwise it must not leak backwards: in "spent 150 on
+  // lunch, study physics tomorrow" the lunch is today, not tomorrow.
+  const openingClause = clauseSplit(original)[0] ?? ''
+  const openingDay = dayMatch && openingClause.includes(dayMatch[0]) ? dayMatch : undefined
+  const globalDay = parseDayToken(openingDay?.[1], today)
   const isFuture =
     /\btomorrow\b|\bwant to\b|\bplan to\b|\bgoing to\b|\bi will\b|\bneed to\b|\bhave to\b/.test(lower)
 
@@ -210,9 +235,11 @@ export function parsePlan(input: string, today: string): BloomPlan {
       /\b(the day after tomorrow|day after tomorrow|tomorrow|today|tonight|yesterday|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i,
     )
     // A day token inside a clause is relative to today, never to the
-    // message-level day (otherwise "tomorrow" would move twice).
-    const day = dayInClause ? parseDayToken(dayInClause[1], today) : (carriedDay ?? globalDay)
-    if (dayInClause) carriedDay = day
+    // message-level day (otherwise "tomorrow" would move twice). A written date
+    // such as "3 jan" wins over the relative words.
+    const written = explicitDate(clause, today)
+    const day = written ? written.day : dayInClause ? parseDayToken(dayInClause[1], today) : (carriedDay ?? globalDay)
+    if (dayInClause || written) carriedDay = day
 
     // 1. Urge / setback
     if (/\b(urges?|cravings?|cravings?|tempted|temptation|relapsed?|slipped)\b/.test(c)) {
@@ -265,7 +292,7 @@ export function parsePlan(input: string, today: string): BloomPlan {
       const income = !!incomeMatch && !spendMatch
       const rest = (income ? incomeMatch![1] : spendMatch![1]) || clause
       const amount = parseAmount(rest) ?? parseAmount(clause)
-      const note = rest
+      const note = (written ? rest.replace(written.span, ' ') : rest)
         .replace(/(?:₹|rs\.?\s*|inr\s*)?\d+(?:\.\d{1,2})?\s*(?:rupees|rs|rupaye|bucks)?/i, '')
         .replace(/\b(on|for|to|at|from)\b/gi, ' ')
         .replace(/\s+/g, ' ')
@@ -343,8 +370,9 @@ export function parsePlan(input: string, today: string): BloomPlan {
 
 
     // 7. Future plan / task
-    const planMatch = c.match(/\b(?:want to|plan to|going to|will|need to|have to|should|must|gonna)\s+(.+)/)
-    const taskVerb = /^(?:study|work|finish|complete|call|email|send|buy|book|clean|wash|read|revise|practi[cs]e|prepare|make|write|submit|attend|meet|fix|review|plan|start|do|go|visit|watch|learn|code|design|exercise|meditate)\b/.test(c)
+    const remindMatch = c.match(/^(?:please\s+)?remind(?:\s+me)?\s+(?:to\s+)?(.+)/)
+    const planMatch = remindMatch ? remindMatch : c.match(/\b(?:want to|plan to|going to|will|need to|have to|should|must|gonna)\s+(.+)/)
+    const taskVerb = /^(?:study|work|finish|complete|call|email|send|buy|book|clean|wash|read|revise|practi[cs]e|prepare|make|write|submit|attend|meet|fix|review|plan|start|do|go|visit|watch|learn|code|design|exercise|meditate)\b/.test(c) || Boolean(remindMatch)
     if (planMatch || taskVerb) {
       let body = planMatch ? planMatch[1] : c
       const time = parseClock(body) ?? parseClock(clause, 'loose')
@@ -357,7 +385,9 @@ export function parsePlan(input: string, today: string): BloomPlan {
       body = body
         .replace(/\bat\s+\d{1,2}(?::[0-5]\d)?\s*(am|pm)?\b/i, '')
         .replace(/\bfor\s+\d{1,2}(?:\.\d+)?\s*(?:hours?|hrs?|h|minutes?|mins?|m)\b/i, '')
-        .replace(/\b(?:tomorrow|today|tonight|on\s+\w+day|next\s+\w+)\b/i, '')
+        .replace(/\b(?:tomorrow|today|tonight|on\s+\w+day|next\s+\w+|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/i, '')
+        .replace(/\b(?:on\s+)?(?:\d{1,2}(?::[0-5]\d)?\s*(?:am|pm)|\d{1,2}\s*(?:st|nd|rd|th)\s+(?:of\s+)?[a-z]+|[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?)\b/gi, '')
+        .replace(/^(?:to|that|i should|i need to)\s+/i, '')
         .replace(/\s+/g, ' ')
         .trim()
       body = body.charAt(0).toUpperCase() + body.slice(1)

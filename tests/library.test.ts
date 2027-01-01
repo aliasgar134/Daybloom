@@ -4,6 +4,7 @@ import {
   addBookmark, addReading, bookFormatOf, checkBookFile, decodeText, filterBooks, findDuplicate, fingerprintBytes,
   matchBookFile, MAX_BOOK_FILE_BYTES, MAX_TEXT_PAGES, paginateText, progressOf, removeBookmark, setPage, totalMinutes,
   validLibrary, validLibraryBook, type LibraryBook,
+  readBounded,
 } from '../src/lib/library.ts'
 import { validLifeData, freshLifeData } from '../src/lib/life.ts'
 
@@ -184,4 +185,51 @@ test('filters: search spans title, author, tags and notes; status and tag narrow
   assert.deepEqual(filterBooks(list, { status: 'finished' }).map((b) => b.id), ['b'])
   assert.deepEqual(filterBooks(list, { tag: 'scifi' }).map((b) => b.id), ['a'])
   assert.equal(filterBooks(list, { query: 'dune austen' }).length, 0, 'every word must match')
+})
+
+// ------------------------------------------------------------- reading ---
+
+function fakeFile(bytes: Uint8Array, claimed = bytes.length) {
+  let reads = 0
+  return {
+    size: claimed,
+    get reads() {
+      return reads
+    },
+    arrayBuffer: async () => {
+      reads++
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer
+    },
+  }
+}
+
+test('reading: an oversize file is refused from its size before any bytes are read', async () => {
+  const f = fakeFile(new Uint8Array(4), MAX_BOOK_FILE_BYTES + 1)
+  const r = await readBounded(f, MAX_BOOK_FILE_BYTES, 'Choose a file under 2 MB.')
+  assert.equal(r.ok, false)
+  assert.equal(f.reads, 0, 'a huge file is never loaded into memory')
+})
+
+test('reading: a file that lies about its size is still caught after reading', async () => {
+  const f = fakeFile(new Uint8Array(20), 5)
+  const r = await readBounded(f, 10, 'too big')
+  assert.deepEqual(r, { ok: false, reason: 'too big' })
+})
+
+test('reading: a failed read gives a message, not an unhandled rejection', async () => {
+  const broken = {
+    size: 10,
+    arrayBuffer: async () => {
+      throw new Error('NotReadableError')
+    },
+  }
+  const r = await readBounded(broken, MAX_BOOK_FILE_BYTES, 'too big')
+  assert.equal(r.ok, false)
+  assert.match(r.ok ? '' : r.reason, /could not be read/)
+})
+
+test('reading: a normal file comes back as bytes', async () => {
+  const r = await readBounded(fakeFile(new TextEncoder().encode('hello')), MAX_BOOK_FILE_BYTES, 'too big')
+  assert.equal(r.ok, true)
+  assert.equal(r.ok && new TextDecoder().decode(r.bytes), 'hello')
 })

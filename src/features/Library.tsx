@@ -4,9 +4,9 @@ import { Button, Sheet } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import {
   ACCEPTED_BOOK_TYPES, addBookmark, addReading, checkBookFile, decodeText, filterBooks, findDuplicate, matchBookFile,
-  MAX_BOOKS, paginateText, progressOf, readableFormat, removeBookmark, setPage, totalMinutes, type BookStatus, type LibraryBook,
+  MAX_BOOK_FILE_BYTES, MAX_BOOKS, paginateText, readBounded, progressOf, readableFormat, removeBookmark, setPage, totalMinutes, type BookStatus, type LibraryBook,
 } from '../lib/library.ts'
-import { coverDataUrl } from '../lib/habitCover.ts'
+import { coverDataUrl, MAX_COVER_FILE_BYTES } from '../lib/habitCover.ts'
 import { makeTask, newId } from '../lib/model.ts'
 
 const statusLabel: Record<BookStatus, string> = { toRead: 'To read', reading: 'Reading', finished: 'Finished', dropped: 'Dropped' }
@@ -34,8 +34,9 @@ export function LibraryView() {
   const shown = filterBooks(books, { query, status, tag })
 
   async function pickFile(file: File) {
-    const bytes = new Uint8Array(await file.arrayBuffer())
-    const check = checkBookFile(file.name, bytes)
+    const read = await readBounded(file, MAX_BOOK_FILE_BYTES, 'Choose a file under 2 MB.')
+    if (!read.ok) return toast(read.reason)
+    const check = checkBookFile(file.name, read.bytes)
     if (!check.ok) return toast(check.reason)
     const dup = findDuplicate(books, { title: '', author: '', file: { hash: check.hash, size: check.size } })
     if (dup) return toast(`Already in your library as “${dup.book.title}”.`)
@@ -180,7 +181,9 @@ export function BookEditSheet({ id, draft }: { id?: string; draft?: Partial<Libr
   const fileDup = dup?.reason === 'file'
 
   async function pickCover(file: File) {
-    const r = coverDataUrl(new Uint8Array(await file.arrayBuffer()))
+    const read = await readBounded(file, MAX_COVER_FILE_BYTES, 'Choose an image under about 250 KB.')
+    if (!read.ok) return setCoverNote(read.reason)
+    const r = coverDataUrl(read.bytes)
     if (!r.ok) return setCoverNote(r.reason)
     setCover(r.src)
     setCoverNote('Cover set. It is stored on this device only.')
@@ -417,7 +420,9 @@ export function BookReadSheet({ id }: { id: string }) {
   }
 
   async function chooseFile(file: File) {
-    const bytes = new Uint8Array(await file.arrayBuffer())
+    const read = await readBounded(file, MAX_BOOK_FILE_BYTES, 'Choose a file under 2 MB.')
+    if (!read.ok) return setFileNote(read.reason)
+    const bytes = read.bytes
     const check = checkBookFile(file.name, bytes)
     if (!check.ok) return setFileNote(check.reason)
     const match = matchBookFile(book!, { size: check.size, hash: check.hash })

@@ -263,3 +263,21 @@ export function validLibrary(list: unknown): list is LibraryBook[] {
   if (new Set(list.map((b) => (plain(b) ? b.id : undefined))).size !== list.length) return false
   return list.every(validLibraryBook)
 }
+
+// Size is checked from the File before anything is read into memory, and a failed
+// read (file moved, permission lost) becomes a message rather than a silent reject.
+export async function readBounded(
+  file: { size: number; arrayBuffer: () => Promise<ArrayBuffer> },
+  max: number,
+  tooBig: string,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: string }> {
+  if (file.size > max) return { ok: false, reason: tooBig }
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    // The reported size can lie; the real byte count is checked again.
+    if (bytes.length > max) return { ok: false, reason: tooBig }
+    return { ok: true, bytes }
+  } catch {
+    return { ok: false, reason: 'That file could not be read. It may have been moved or access was lost. Choose it again.' }
+  }
+}

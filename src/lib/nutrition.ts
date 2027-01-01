@@ -43,7 +43,8 @@ export const indianAliases: { match: string[]; code: string }[] = [
   { match: ['moong dal', 'moong'], code: '174257' },
   { match: ['aloo', 'potato'], code: '170438' },
   { match: ['matar', 'peas'], code: '170420' },
-  { match: ['paneer'], code: '168409' },
+  // paneer has no USDA match in the bundled catalogue; it is left unmatched so the
+  // user is asked for an amount rather than logging cucumber.
   { match: ['kela', 'banana'], code: '173944' },
   { match: ['anda', 'egg', 'eggs', 'boiled egg'], code: '173424' },
   { match: ['ghee'], code: '171314' },

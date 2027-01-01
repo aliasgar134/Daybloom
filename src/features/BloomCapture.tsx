@@ -20,6 +20,16 @@ import { newId } from '../lib/model.ts'
 import { answer } from '../lib/assistant.ts'
 import { journalAnswer } from '../lib/journalAssistant.ts'
 import { localDate } from '../lib/dates.ts'
+import {
+  applyHeard,
+  createDictation,
+  dictationCapability,
+  dictationMessage,
+  type DictationCapability,
+  type DictationError,
+  type DictationSession,
+  type RecognizerLike,
+} from '../lib/dictation.ts'
 
 // planId identifies the reviewed sentence; confirmationId is created the moment
 // the user first taps Save, so a double tap or a reload-and-tap carries the same
@@ -59,11 +69,43 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
   const [mode, setMode] = useState<CaptureMode>(initialMode)
   const [reply, setReply] = useState('')
   const [listening, setListening] = useState(false)
-  const [unsupported, setUnsupported] = useState(false)
+  const [capability, setCapability] = useState<DictationCapability | null>(null)
+  const [consented, setConsented] = useState(false)
+  const [dictationNote, setDictationNote] = useState('')
+  // Heard speech that the user has not yet accepted, kept apart from the text box.
+  const [pendingHeard, setPendingHeard] = useState('')
+  const textAtStart = useRef('')
+  const userEdited = useRef(false)
   const [receipts, setReceipts] = useState<ActionReceipt[]>([])
   const [lastReply, setLastReply] = useState<{ text: string; at: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
-  const recognition = useRef<{ stop: () => void } | null>(null)
+  const session = useRef<DictationSession | null>(null)
+
+  useEffect(() => {
+    const w = window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }
+    const hasRecognizer = Boolean(w.SpeechRecognition || w.webkitSpeechRecognition)
+    let alive = true
+    const base = { hasRecognizer, userAgent: navigator.userAgent }
+    const SR = (w.SpeechRecognition || w.webkitSpeechRecognition) as
+      | { available?: (o: { langs: string[]; processLocally: boolean }) => Promise<string> }
+      | undefined
+    // Chromium reports whether on-device recognition is already installed. Any
+    // other answer, or none, is treated as network recognition.
+    const probe = SR?.available
+      ? SR.available({ langs: [navigator.language || 'en-IN'], processLocally: true }).then(
+          (r) => r === 'available' || r === 'installed',
+          () => false,
+        )
+      : Promise.resolve(undefined)
+    void probe.then((localInstalled) => {
+      if (alive) setCapability(dictationCapability({ ...base, localInstalled }))
+    })
+    return () => {
+      alive = false
+      session.current?.stop()
+      session.current = null
+    }
+  }, [])
 
   const store = useRef<Awaited<ReturnType<typeof loadCatalogue>>>([])
   useEffect(() => {
@@ -99,6 +141,12 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
   async function submit(q?: string) {
     const raw = (q ?? text).trim()
     if (!raw) return
+    // Sending ends any live dictation, so a late recognizer result cannot land in
+    // the box after the text has already been submitted.
+    session.current?.stop()
+    session.current = null
+    setListening(false)
+    setPendingHeard('')
     setText('')
     setBusy(true)
     setReply('')
@@ -180,47 +228,51 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
     setPending({ ...pending, plan: { ...pending.plan, events } })
   }
 
-  function startListening() {
-    const w = window as unknown as { webkitSpeechRecognition?: new () => unknown; SpeechRecognition?: new () => unknown }
+  function beginListening() {
+    const w = window as unknown as { SpeechRecognition?: new () => RecognizerLike; webkitSpeechRecognition?: new () => RecognizerLike }
     const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition
-    if (!Recognition) {
-      setUnsupported(true)
-      return
-    }
+    if (!Recognition || !capability) return
+    session.current?.stop()
+    textAtStart.current = text
+    userEdited.current = false
+    setPendingHeard('')
+    setDictationNote('')
     try {
-      const rec = new Recognition() as {
-        lang: string
-        interimResults: boolean
-        continuous: boolean
-        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void
-        onerror: () => void
-        onend: () => void
-        start: () => void
-        stop: () => void
-      }
-      rec.lang = navigator.language || 'en-IN'
-      rec.interimResults = true
-      rec.continuous = false
-      rec.onresult = (e) => {
-        const parts: string[] = []
-        for (let i = 0; i < e.results.length; i++) parts.push(e.results[i][0].transcript)
-        setText(parts.join(' '))
-      }
-      rec.onerror = () => setListening(false)
-      rec.onend = () => setListening(false)
-      rec.start()
-      recognition.current = rec
+      session.current = createDictation(() => new Recognition(), navigator.language || 'en-IN', {
+        onHeard: ({ final, interim }) => {
+          const heard = [final, interim].filter(Boolean).join(' ')
+          const next = applyHeard(text, textAtStart.current, heard, userEdited.current)
+          if (!userEdited.current) setText(next.text)
+          setPendingHeard(next.pendingHeard)
+        },
+        onError: (kind: DictationError) => {
+          setDictationNote(dictationMessage[kind])
+          setListening(false)
+        },
+        onEnd: () => setListening(false),
+      })
       setListening(true)
-      setUnsupported(false)
     } catch {
-      setUnsupported(true)
+      setDictationNote(dictationMessage.error)
       setListening(false)
     }
   }
+  // Dictation never starts silently on a network recognizer. The first tap shows
+  // what will happen; only "Allow once" opens the microphone.
+  function startListening() {
+    if (!capability || capability.state === 'unsupported' || capability.state === 'in-app-blocked') return
+    if (capability.needsConsent && !consented) return
+    beginListening()
+  }
   function stopListening() {
-    recognition.current?.stop()
-    recognition.current = null
+    session.current?.stop()
+    session.current = null
     setListening(false)
+  }
+  function acceptHeard() {
+    userEdited.current = false
+    setText((t) => (t.trim() ? t.trim() + ' ' : '') + pendingHeard)
+    setPendingHeard('')
   }
 
   return (
@@ -229,7 +281,10 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
         <input
           ref={input}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            userEdited.current = true
+            setText(e.target.value)
+          }}
           placeholder={mode === 'capture' ? 'Say or type what happened, e.g. “ate 2 rotis and dal, spent ₹150”' : 'Ask about your records…'}
           aria-label="Capture or ask Bloom"
           maxLength={1000}
@@ -238,6 +293,7 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
         <IconButton
           type="button"
           label={listening ? 'Stop dictation' : 'Dictate'}
+          disabled={!listening && (!capability || capability.state === 'unsupported' || capability.state === 'in-app-blocked')}
           onClick={listening ? stopListening : startListening}
         >
           {listening ? <MicOff size={19} /> : <Mic size={19} />}
@@ -254,11 +310,36 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
           Ask
         </button>
       </div>
-      {unsupported && (
-        <p className="hint small">
-          Dictation is not available in this browser or WebView. You can type the same sentence — Bloom parses it the
-          same way.
+      {capability && (
+        <div className={'dictation-status ' + capability.state} role="status">
+          <strong>{capability.label}.</strong> <span>{capability.detail}</span>
+          {capability.needsConsent && !consented && (
+            <div className="dictation-consent">
+              <Button
+                tone="outline"
+                onClick={() => {
+                  setConsented(true)
+                  beginListening()
+                }}
+              >
+                Allow once and dictate
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {dictationNote && (
+        <p className="hint small" role="alert">
+          {dictationNote}
         </p>
+      )}
+      {pendingHeard && (
+        <div className="heard-line">
+          <span>Heard: “{pendingHeard}”</span>
+          <Button tone="outline" onClick={acceptHeard}>
+            Use heard text
+          </Button>
+        </div>
       )}
       {pending && (
         <div className="review-panel card" role="region" aria-label="Review before saving">
