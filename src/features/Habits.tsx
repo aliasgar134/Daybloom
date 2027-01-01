@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   BadgeCheck,
   CalendarDays,
+  Timer,
   Check,
   Flame,
   Leaf,
@@ -49,6 +50,8 @@ import {
   type HabitLog,
 } from '../lib/growth.ts'
 import { useApp, type Panel } from '../lib/context.tsx'
+import { StepsPanel, WeekStrip, YearHeatmapCard } from './HabitStats.tsx'
+import { addProgress, checkedSteps, consistency, hasSteps, setStep, stepsNeeded, toggleToday, type HabitX } from '../lib/streak.ts'
 import { habitsFromCsv, habitsFromJson, type HabitImportResult } from '../lib/habitCsv.ts'
 import { newId } from '../lib/model.ts'
 import { dateOf, formatDate, labelDay, lastDays } from '../lib/dates.ts'
@@ -67,7 +70,7 @@ function useHabits() {
   return { save, change }
 }
 function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
-  const { open, today, toast } = useApp()
+  const { open, today, toast, update, sample } = useApp()
   const { save, change } = useHabits()
   const streak = useMemo(() => runs(h, today), [h, today])
   const log = h.entries[day]
@@ -83,6 +86,29 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
     if (value != null && value >= h.target && !achieved)
       toast('Habit completed', () => change(h, day, log || {}))
   }
+  // Streak's CompletionOps.toggle: one tap completes, clears, logs a slip for an
+  // avoid habit, or fills a quantitative goal, and a checklist habit checks
+  // every step at once.
+  function quickToggle() {
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => {
+      const current = d.growth.habits.find((x) => x.id === h.id)
+      return !current ? d : { ...d, growth: putHabit(d.growth, toggleToday(current as HabitX, day)) }
+    })
+    if (!achieved) toast(h.kind === 'avoid' ? 'Slip logged' : 'Habit completed')
+  }
+  // A quantitative tap: advance by one, or by the remaining amount when a goal
+  // is close, so a tap is meaningful for small and large goals alike.
+  function quickAdvance() {
+    if (sample) return toast('Sample space is read-only.')
+    const remaining = Math.max(0, h.target - value)
+    const step = remaining === 0 ? 0 : remaining <= 3 ? 1 : Math.max(1, Math.round(h.target / 8))
+    if (remaining === 0) return set(undefined)
+    update((d) => {
+      const current = d.growth.habits.find((x) => x.id === h.id)
+      return !current ? d : { ...d, growth: putHabit(d.growth, addProgress(current as HabitX, day, step)) }
+    })
+  }
   const prompt =
     status === 'pause'
       ? 'Paused'
@@ -93,7 +119,7 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
           : status === 'off'
             ? 'Off today'
             : h.kind === 'count'
-              ? value + ' / ' + h.target + ' ' + h.unit
+              ? value + ' / ' + (h.atMost ? 'at most ' : '') + h.target + ' ' + h.unit
               : h.kind === 'avoid'
                 ? achieved
                   ? 'Kept my goal'
@@ -104,7 +130,11 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
                   ? 'Done'
                   : 'Build'
   return (
-    <section className="card habit-card">
+    <section
+      className="card habit-card"
+      data-category={h.category || undefined}
+      style={h.color ? ({ ['--habit' as string]: h.color } as React.CSSProperties) : undefined}
+    >
       <div className="habit-heading">
         <SymbolTile
           icon={h.kind === 'count' ? Target : h.kind === 'avoid' ? Leaf : Sprout}
@@ -119,40 +149,59 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
             {h.archived ? ' · archived' : ''}
           </small>
         </button>
-        {active &&
-          (h.kind === 'count' ? (
-            <div className="counter">
-              <IconButton
-                label={'Subtract one from ' + h.name}
-                disabled={value <= 0}
-                onClick={() => set(value === 1 ? undefined : value - 1)}
-              >
-                <Minus size={16} />
-              </IconButton>
-              <IconButton
-                label={'Add one to ' + h.name}
-                disabled={value >= 10000000}
-                onClick={() => set(value + 1)}
-              >
-                <Plus size={17} />
-              </IconButton>
-            </div>
-          ) : (
-            <button
-              className={'habit-check ' + (achieved ? 'done' : '')}
-              aria-label={'Complete ' + h.name}
-              role="checkbox"
-              aria-checked={achieved}
-              onClick={() => set(achieved ? undefined : 1)}
+        {active && h.kind === 'count' && (
+          <div className="counter">
+            <IconButton
+              label={'Subtract one from ' + h.name}
+              disabled={value <= 0}
+              onClick={() => set(value === 1 ? undefined : value - 1)}
             >
-              <Check size={20} />
+              <Minus size={16} />
+            </IconButton>
+            <button
+              className={'progress-ring' + (achieved ? ' done' : '')}
+              style={{ ['--ring' as string]: Math.round(Math.min(1, value / Math.max(1, h.target)) * 360) }}
+              aria-label={`${h.name}: ${value} of ${h.target} ${h.unit}`}
+              onClick={() => quickAdvance()}
+            >
+              <span>{value}</span>
             </button>
-          ))}
+            <IconButton
+              label={'Add one to ' + h.name}
+              disabled={value >= 10000000}
+              onClick={() => set(value + 1)}
+            >
+              <Plus size={17} />
+            </IconButton>
+          </div>
+        )}
+        {active && h.kind !== 'count' && (
+          <button
+            className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '')}
+            aria-label={h.kind === 'avoid' ? (achieved ? 'Slip logged, tap to clear ' : 'Log a slip for ') + h.name : 'Complete ' + h.name}
+            role="checkbox"
+            aria-checked={achieved}
+            onClick={() => quickToggle()}
+          >
+            <Check size={20} />
+          </button>
+        )}
         <IconButton label={'Edit ' + h.name} onClick={() => open({ kind: 'habit', habit: h })}>
           <Pencil size={16} />
         </IconButton>
       </div>
       {h.kind === 'count' && active && <Progress value={value} total={h.target} tone="purple" />}
+      {hasSteps(h as HabitX) && active && (
+        <>
+          <div className="spread habit-consistency">
+            <span className="hint small">
+              {checkedSteps(h as HabitX, day).length} of {stepsNeeded(h as HabitX)} steps · {consistency(h as HabitX, today)}%
+              consistent
+            </span>
+          </div>
+          <StepsPanel habit={h} day={day} />
+        </>
+      )}
       {h.kind === 'avoid' && active && (
         <div className="avoid-choice">
           <button type="button" aria-pressed={achieved} onClick={() => set(achieved ? undefined : 1)}>
@@ -203,6 +252,7 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
         <span className="with-icon">
           <Flame size={16} />
           {streak.current} in a row · Best {streak.best}
+          {!hasSteps(h as HabitX) && <> · {consistency(h as HabitX, today)}%</>}
         </span>
         {isPaused && day === today ? (
           <LinkButton arrow={false} onClick={() => save(togglePause(h, today))}>
@@ -219,6 +269,12 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
             Schedule
           </LinkButton>
         )}
+        <IconButton label={'Focus on ' + h.name} onClick={() => open({ kind: 'focus', minutes: 10, taskId: h.id })}>
+          <Timer size={15} />
+        </IconButton>
+        <IconButton label={'Progress for ' + h.name} onClick={() => open({ kind: 'habitStats', habit: h })}>
+          <CalendarDays size={15} />
+        </IconButton>
       </div>
     </section>
   )
@@ -324,6 +380,16 @@ function HabitImportCard() {
   )
 }
 
+// Per-habit accent colours. Kept small and desaturated so text contrast holds
+// on both the light and dark themes.
+const habitSwatches = [
+  { name: 'purple', value: '#7c5cff' },
+  { name: 'green', value: '#2fa36b' },
+  { name: 'orange', value: '#e08a3c' },
+  { name: 'blue', value: '#3b7ddd' },
+  { name: 'pink', value: '#d2578f' },
+]
+
 export function HabitsPage() {
   const { data, today, navigate, open } = useApp()
   const [selected, setDay] = useState('')
@@ -331,12 +397,21 @@ export function HabitsPage() {
   const { growth: g } = data
   const { done, count } = dailyHabits(g, day)
   const [visible, setVisible] = useState(false)
-  const ordered = [...g.habits].sort(
+  const [cat, setCat] = useState('')
+  const cats = Array.from(new Set(g.habits.map((h) => h.category).filter((c): c is string => !!c))).sort()
+  const inCat = (h: Habit) => !cat || h.category === cat
+  // Pinned habits lead, then active before paused/unscheduled, matching the
+  // order Streak's habit list uses.
+  const ordered = [...g.habits].filter(inCat).sort(
     (a, b) =>
-      Number(paused(a)) - Number(paused(b)) || Number(!isScheduled(a, day)) - Number(!isScheduled(b, day)),
+      Number(!!b.pinned) - Number(!!a.pinned) ||
+      Number(paused(a)) - Number(paused(b)) ||
+      Number(!isScheduled(a, day)) - Number(!isScheduled(b, day)),
   )
-  const shown = ordered.filter((h) => !['off', 'pause'].includes(mark(h, day)))
-  const quiet = ordered.filter((h) => !shown.includes(h))
+  const alive = ordered.filter((h) => !h.archived)
+  const archivedList = ordered.filter((h) => h.archived)
+  const shown = alive.filter((h) => !['off', 'pause'].includes(mark(h, day)))
+  const quiet = alive.filter((h) => !shown.includes(h))
   const listChildren = (items: Habit[]) => items.map((h) => <HabitCard habit={h} key={h.id} day={day} />)
   return (
     <div className="page habits">
@@ -355,8 +430,27 @@ export function HabitsPage() {
         <LinkButton onClick={() => navigate('year')}>{today.slice(0, 4)} plan</LinkButton>
       </div>
       <HabitImportCard />
+      {cats.length > 1 && (
+        <div className="chip-row" role="group" aria-label="Filter by category">
+          <button type="button" className={!cat ? 'on' : undefined} aria-pressed={!cat} onClick={() => setCat('')}>
+            All
+          </button>
+          {cats.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={cat === c ? 'on' : undefined}
+              aria-pressed={cat === c}
+              onClick={() => setCat(cat === c ? '' : c)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="page-grid">
         <div className="stack">
+          <WeekStrip habits={g.habits as HabitX[]} day={day} />
           <div className="card habit-summary">
             <div className="spread">
               <h2>
@@ -382,6 +476,12 @@ export function HabitsPage() {
               {visible && listChildren(quiet)}
             </>
           )}
+          {archivedList.length > 0 && (
+            <section className="archived-habits">
+              <h3 className="section-title">Archived ({archivedList.length})</h3>
+              {listChildren(archivedList)}
+            </section>
+          )}
           {!g.habits.length && (
             <section className="card">
               <Empty
@@ -397,6 +497,7 @@ export function HabitsPage() {
           )}
         </div>
         <div className="stack">
+          {g.habits.length > 0 && <YearHeatmapCard habit={g.habits[0]} today={today} />}
           <section className="card info-card">
             <CardTitle title="Your year" tone="purple" icon={TreeDeciduous} />
             <p className="subtle">
@@ -465,6 +566,12 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
   const [reminder, setReminder] = useState(base?.reminder?.time || '')
   const [snooze, setSnooze] = useState<'5' | '10' | '15'>(String(base?.reminder?.snooze || '10') as '5' | '10' | '15')
   const [archived, setArchived] = useState(base?.archived === true)
+  const [category, setCategory] = useState(base?.category || '')
+  const [color, setColor] = useState(base?.color || '')
+  const [atMost, setAtMost] = useState(base?.atMost === true)
+  const [steps, setSteps] = useState<{ id: string; title: string }[]>(base?.steps || [])
+  const [stepDraft, setStepDraft] = useState('')
+  const [need, setNeed] = useState(String(base?.stepsNeeded || base?.steps?.length || 1))
   const locked = habit && Object.keys(habit.entries).length > 0
   const activePause = habit && paused(habit)
   const intervalOk = Number.isInteger(Number(interval)) && +interval >= 1 && +interval <= 900
@@ -495,7 +602,11 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
       schedule,
       reminder: reminder ? { time: reminder, snooze: Number(snooze) as 5 | 10 | 15 } : undefined,
       archived,
-      color: habit?.color,
+      category: category.trim() || undefined,
+      atMost: kind === 'count' ? atMost : undefined,
+      steps: steps.length ? steps : undefined,
+      stepsNeeded: steps.length ? Math.max(1, Math.min(steps.length, Math.round(Number(need) || 1))) : undefined,
+      color: color || undefined,
       icon: habit?.icon,
       pinned: habit?.pinned,
       goalHistory: habit?.goalHistory,
@@ -670,6 +781,95 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
             Changes to the schedule or target recalculate past streaks. Your check-ins are kept.
           </p>
         )}
+        <fieldset className="step-editor">
+          <legend>
+            Checklist <small className="hint">(optional — a habit made of smaller steps)</small>
+          </legend>
+          {steps.length > 0 && (
+            <ol className="step-list">
+              {steps.map((st, i) => (
+                <li key={st.id} className="step-row">
+                  <input
+                    aria-label={'Step ' + (i + 1)}
+                    maxLength={80}
+                    value={st.title}
+                    onChange={(e) =>
+                      setSteps(steps.map((x) => (x.id === st.id ? { ...x, title: e.target.value } : x)))
+                    }
+                  />
+                  <IconButton
+                    label={'Remove step ' + (i + 1)}
+                    onClick={() => setSteps(steps.filter((x) => x.id !== st.id))}
+                  >
+                    <Minus size={15} />
+                  </IconButton>
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="step-add">
+            <input
+              aria-label="New checklist step"
+              maxLength={80}
+              value={stepDraft}
+              placeholder="Add a step…"
+              onChange={(e) => setStepDraft(e.target.value)}
+            />
+            <LinkButton
+              arrow={false}
+              onClick={() => {
+                const title = stepDraft.trim()
+                if (!title) return
+                setSteps([...steps, { id: newId(), title }])
+                setStepDraft('')
+                if (steps.length === 0) setNeed('1')
+              }}
+            >
+              <Plus size={15} /> Add step
+            </LinkButton>
+          </div>
+          {steps.length > 0 && (
+            <label>
+              Steps needed for the day
+              <input
+                type="number"
+                min={1}
+                max={steps.length}
+                step={1}
+                value={need}
+                onChange={(e) => setNeed(e.target.value)}
+              />
+            </label>
+          )}
+        </fieldset>
+        {kind === 'count' && (
+          <label className="row">
+            <input type="checkbox" checked={atMost} onChange={(e) => setAtMost(e.target.checked)} />
+            Count only up to the target (a cap, not a floor)
+          </label>
+        )}
+        <fieldset className="swatch-field">
+          <legend>
+            Colour <small className="hint">(optional)</small>
+          </legend>
+          <div className="swatch-row">
+            {habitSwatches.map((c) => (
+              <button
+                key={c.name}
+                type="button"
+                className={'swatch' + (color === c.value ? ' on' : '')}
+                style={{ background: c.value }}
+                aria-label={`Colour ${c.name}`}
+                aria-pressed={color === c.value}
+                onClick={() => setColor(color === c.value ? '' : c.value)}
+              />
+            ))}
+          </div>
+        </fieldset>
+        <label>
+          Category <small className="hint">(optional)</small>
+          <input maxLength={40} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Health" />
+        </label>
         <label>
           Why this matters <small className="hint">(optional)</small>
           <textarea maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
@@ -755,8 +955,17 @@ export function HabitGoalControl({ habit: h }: { habit: Habit }) {
 }
 
 export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLog' }>) {
-  const { today, toast, close } = useApp()
+  const { today, toast, close, update, sample } = useApp()
   const { change } = useHabits()
+  const steps = h.steps || []
+  const doneSteps = (h.entries[day]?.steps || []).filter((id) => steps.some((st) => st.id === id))
+  function flipStep(id: string, checked: boolean) {
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => {
+      const current = d.growth.habits.find((x) => x.id === h.id)
+      return !current ? d : { ...d, growth: putHabit(d.growth, setStep(current as HabitX, day, id, !checked)) }
+    })
+  }
   const log = h.entries[day]
   const [choice, setChoice] = useState<'done' | 'miss' | 'open' | 'rest'>(
     log?.rest ? 'rest' : log?.value === 0 ? 'miss' : log?.value ? 'done' : 'open',
@@ -792,6 +1001,17 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
         <div className="habit-detail">
           <h3>{h.name}</h3>
           {h.reason && <p className="subtle">{h.reason}</p>}
+          {steps.length > 0 && (
+            <ul className="habit-steps" aria-label={`${h.name} checklist`}>
+              {steps.map((st) => (
+                <li key={st.id}>
+                  <button type="button" aria-pressed={doneSteps.includes(st.id)} onClick={() => flipStep(st.id, doneSteps.includes(st.id))}>
+                    <Check size={15} /> {st.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
           <HabitGoalControl habit={h} />
         </div>
         {h.kind === 'count' ? (

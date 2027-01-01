@@ -39,6 +39,7 @@ import {
 import { device } from './lib/device.ts'
 import { Wallet, LayoutGrid, Utensils, Sprout, Flag } from 'lucide-react'
 import { HabitsPage, HabitSheet, HabitLogSheet } from './features/Habits.tsx'
+import { HabitStatsSheet } from './features/HabitStats.tsx'
 import { CalendarPage, NoteSheet } from './features/Calendar.tsx'
 import { YearPage, PlanSheet, ReviewSheet } from './features/Year.tsx'
 import { dailyHabits, complete } from './lib/growth.ts'
@@ -492,7 +493,7 @@ function Dashboard() {
     </div>
   )
 }
-function Panels({ panel }: { panel: Panel }) {
+function Panels({ panel, today }: { panel: Panel; today: string }) {
   switch (panel.kind) {
     case 'tools':
       return <ToolsSheet />
@@ -506,6 +507,8 @@ function Panels({ panel }: { panel: Panel }) {
       return <HabitSheet {...panel} />
     case 'habitLog':
       return <HabitLogSheet {...panel} />
+    case 'habitStats':
+      return <HabitStatsSheet habit={panel.habit} day={panel.day ?? today} />
     case 'plan':
       return <PlanSheet {...panel} />
     case 'review':
@@ -554,7 +557,7 @@ function Panels({ panel }: { panel: Panel }) {
   }
 }
 export default function App() {
-  const { page, panel, sample, changeSpace, open, status, data } = useApp()
+  const { page, panel, sample, changeSpace, open, status, data, today } = useApp()
   useEffect(() => {
     const settings = data.life?.settings
     const root = document.documentElement
@@ -621,7 +624,7 @@ export default function App() {
           </footer>
         )}
       </main>
-      {panel && <Panels key={panel.kind} panel={panel} />}
+      {panel && <Panels key={panel.kind} panel={panel} today={today} />}
     </>
   )
 }

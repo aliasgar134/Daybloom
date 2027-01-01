@@ -13,6 +13,10 @@ import { habitReminderOccurrences } from '../src/lib/device.ts'
 import { wearableDaily } from '../src/lib/maintenance.ts'
 import { limitActiveAt, limitDecision, scheduleText as limitScheduleText, validLimits } from '../src/lib/limits.ts'
 import { precision, scale } from '../src/lib/food.ts'
+import { addProgress, avoidMonth, checkedSteps, consistency, hasSteps, quantBuckets, quantProgress, quantTotals, setStep, stepsDone, stepsNeeded, strength, toggleToday, yearHeat } from '../src/lib/streak.ts'
+import { mark, type HabitLog } from '../src/lib/growth.ts'
+import { lastDays } from '../src/lib/maintenance.ts'
+import { offset as offsetDay } from '../src/lib/dates.ts'
 import { addWater, cookedYield, freshMealPlan, groceryList, portionGrams, recipeAsFood, recipeNutrients, validMealPlan, validRecipe, waterFor } from '../src/lib/mealPlan.ts'
 import { applyPlan, confirmationIdFor, parsePlan, resolvePlan, undoReceipts } from '../src/lib/assistantBrain.ts'
 import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
@@ -690,4 +694,144 @@ test('meal plan validation rejects impossible recipes and keeps optional fields'
   assert.equal(validMealPlan({ ...full, plan: [{ day: 'bad', slots: [] }] }), false)
   assert.equal(waterFor(addWater(full, '2027-01-02', 500), '2027-01-02'), 500)
   assert.equal(waterFor(addWater(full, '2027-01-02', -900), '2027-01-02'), 0, 'water never goes below zero')
+})
+
+test('habit strength is a 90-day half-life weighted score, not a plain ratio', () => {
+  const habit = {
+    id: 'h1', name: 'Walk', kind: 'build' as const, start: '2026-10-01', days: [0, 1, 2, 3, 4, 5, 6],
+    target: 1, unit: '', reason: '', entries: {} as Record<string, HabitLog>, pauses: [],
+  }
+  const today = '2027-01-01'
+  // Nothing logged at all: strength is zero.
+  assert.equal(consistency(habit as never, today), 0)
+  // A perfect last week scores high; the same number of days long ago scores lower.
+  const recent = { ...habit, entries: Object.fromEntries(lastDays(today, 7).map((d) => [d, { value: 1 }])) }
+  const old = { ...habit, entries: Object.fromEntries(lastDays(offsetDay(today, -60), 7).map((d) => [d, { value: 1 }])) }
+  const recentScore = strength(recent as never, today)
+  const oldScore = strength(old as never, today)
+  assert.ok(recentScore > oldScore, `a recent week beats the same week two months back (${recentScore} vs ${oldScore})`)
+  assert.ok(recentScore > 0.2 && recentScore <= 1, `a perfect recent week is a high score (${recentScore})`)
+  // A pause and an off-schedule day are not counted against the habit.
+  const paused = { ...recent, pauses: [{ start: lastDays(today, 3)[0] }] }
+  assert.ok(Math.abs(strength(paused as never, today) - recentScore) < 0.25)
+})
+
+test('a checklist habit completes only when its needed steps are checked', () => {
+  const habit = {
+    id: 'h1', name: 'Morning routine', kind: 'build' as const, start: '2026-12-01', days: [0, 1, 2, 3, 4, 5, 6],
+    target: 1, unit: '', reason: '', entries: {}, pauses: [],
+    steps: [{ id: 'a', title: 'Water' }, { id: 'b', title: 'Stretch' }, { id: 'c', title: 'Journal' }],
+    stepsNeeded: 2,
+  }
+  const today = '2027-01-01'
+  assert.equal(hasSteps(habit as never), true)
+  assert.equal(stepsNeeded(habit as never), 2)
+  assert.equal(mark(habit as never, today), 'open')
+  let next = setStep(habit as never, today, 'a', true) as never as typeof habit
+  assert.deepEqual(checkedSteps(next as never, today), ['a'])
+  assert.equal(mark(next as never, today), 'part', 'one of two needed steps is partial')
+  next = setStep(next as never, today, 'b', true) as never as typeof habit
+  assert.equal(stepsDone(next as never, today), true)
+  assert.equal(mark(next as never, today), 'done', 'two steps reaches the goal')
+  // Clearing a step drops the day back to partial.
+  next = setStep(next as never, today, 'b', false) as never as typeof habit
+  assert.equal(mark(next as never, today), 'part')
+  // A toggle on a checklist habit checks every step at once, and unchecks them.
+  const all = toggleToday(habit as never, today) as never as typeof habit
+  assert.equal(stepsDone(all as never, today), true)
+  const cleared = toggleToday(all as never, today) as never as typeof habit
+  assert.equal(mark(cleared as never, today), 'open')
+})
+
+test('positive, avoid and quantitative habits toggle the way Streak does', () => {
+  const today = '2027-01-01'
+  const base = { id: 'x', name: 'H', start: '2026-12-01', days: [0, 1, 2, 3, 4, 5, 6], unit: '', reason: '', pauses: [] }
+  type E = Record<string, { value?: number; at?: string; steps?: string[] }>
+  const positive: typeof base & { kind: 'build'; target: number; entries: E } = { ...base, kind: 'build', target: 1, entries: {} }
+  const done = toggleToday(positive as never, today) as never as typeof positive
+  if (!done) throw new Error('no result')
+  assert.equal(done.entries[today].value, 1)
+  assert.ok(/^\d{2}:\d{2}$/.test(done.entries[today].at || ''), 'the time of the check-in is recorded')
+  assert.equal(mark(done as never, today), 'done')
+  const undone = toggleToday(done as never, today) as never as typeof positive
+  assert.equal(mark(undone as never, today), 'open', 'toggling a completed day clears it')
+
+  const avoid: typeof base & { kind: 'avoid'; target: number; entries: E } = { ...base, kind: 'avoid', target: 1, entries: {} }
+  const cleanDay = mark(avoid as never, today)
+  assert.equal(cleanDay, 'open')
+  const slip = toggleToday(avoid as never, today) as never as typeof avoid
+  assert.equal(mark(slip as never, today), 'miss', 'a slip is a miss for an avoid habit')
+  const cleared = toggleToday(slip as never, today) as never as typeof avoid
+  assert.equal(mark(cleared as never, today), 'open', 'tapping a slip again clears it')
+
+  const quant: typeof base & { kind: 'count'; target: number; entries: E } = { ...base, kind: 'count', target: 8, entries: {} }
+  const filled = toggleToday(quant as never, today) as never as typeof quant
+  assert.equal(filled.entries[today].value, 8, 'a quantitative tap fills the goal')
+  const partial = addProgress(quant as never, today, 3) as never as typeof quant
+  assert.equal(mark(partial as never, today), 'part')
+  assert.equal(addProgress(partial as never, today, 5).entries[today].value, 8)
+  assert.equal(addProgress(quant as never, today, -5).entries[today], undefined, 'progress never goes below zero')
+})
+
+test('streak periods, totals and the year heatmap count date boundaries correctly', () => {
+  const habit = {
+    id: 'q', name: 'Read', kind: 'count' as const, start: '2026-12-01', days: [0, 1, 2, 3, 4, 5, 6],
+    target: 10, unit: 'pages', reason: '', pauses: [],
+    entries: { '2026-12-31': { value: 12 }, '2027-01-01': { value: 4 }, '2027-01-02': { value: 10 } },
+  }
+  const today = '2027-01-02'
+  const week = quantBuckets(habit as never, today, 'week')
+  assert.equal(week.length, 7)
+  assert.equal(week[week.length - 1].day, '2027-01-03', 'the week still has seven columns')
+  assert.equal(week[week.length - 1].future, true, 'future days are flagged, not counted')
+  assert.equal(week.find((b) => b.day === '2027-01-02')?.value, 10)
+  assert.equal(week.find((b) => b.day === '2027-01-01')?.value, 4, 'a value on the first of the month is not lost')
+  const month = quantBuckets(habit as never, today, 'month')
+  assert.equal(month.length, 31)
+  assert.equal(month[0].day, '2027-01-01')
+  const year = quantBuckets(habit as never, today, 'year')
+  assert.equal(year.length, 12)
+  assert.equal(year[0].value, 14, 'January sums both logged days')
+  const totals = quantTotals(habit as never, today)
+  assert.equal(totals.total, 26)
+  assert.equal(totals.goalDays, 2, 'only the two days that reached the goal of 10 count')
+  assert.equal(totals.best, 12)
+  // A day before the habit started is never scheduled/off.
+  assert.equal(mark(habit as never, '2026-11-30'), 'off')
+  assert.equal(mark(habit as never, '2026-12-01'), 'open')
+  const heat = yearHeat(habit as never, today, 4)
+  assert.equal(heat.length, 4)
+  assert.equal(heat[0].length, 7)
+  const cellToday = heat.flat().find((c) => c.day === today)
+  assert.equal(cellToday?.status, 'done', 'today is in the last week column')
+  assert.equal(heat.flat().find((c) => c.day === '2027-01-03')?.future, true, 'future days are flagged and never counted')
+})
+
+test('avoid-month clean days and slips respect the habit start and today', () => {
+  const habit = {
+    id: 'a', name: 'No sugar', kind: 'avoid' as const, start: '2026-12-20', days: [0, 1, 2, 3, 4, 5, 6],
+    target: 1, unit: '', reason: '', pauses: [],
+    entries: { '2026-12-22': { value: 0 }, '2027-01-02': { value: 0 } },
+  }
+  const december = avoidMonth(habit as never, '2027-01-02', '2026-12')
+  assert.equal(december.from, '2026-12-20', 'days before the habit start are not counted')
+  assert.equal(december.to, '2026-12-31')
+  assert.equal(december.slips, 1)
+  assert.equal(december.clean, 11)
+  const january = avoidMonth(habit as never, '2027-01-02', '2027-01')
+  assert.equal(january.to, '2027-01-02', 'a future day inside the month is not counted')
+  assert.equal(january.slips, 1)
+  assert.equal(january.clean, 1)
+})
+
+test('quantitative progress reports laps and the fraction of the next goal', () => {
+  assert.deepEqual(quantProgress(0, 8), { laps: 0, fraction: 0, reached: false, exceeded: false })
+  assert.equal(quantProgress(4, 8).fraction, 0.5)
+  const twoLaps = quantProgress(20, 8)
+  assert.equal(twoLaps.laps, 2)
+  assert.equal(twoLaps.fraction, 0.5)
+  assert.equal(twoLaps.exceeded, true)
+  const exact = quantProgress(16, 8)
+  assert.equal(exact.laps, 2)
+  assert.equal(exact.exceeded, false, 'exactly on the goal is not "exceeded"')
 })

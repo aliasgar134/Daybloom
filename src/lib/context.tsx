@@ -42,6 +42,7 @@ export type Panel =
   | { kind: 'private'; guide?: boolean }
   | { kind: 'habit'; habit?: import('./growth.ts').Habit; template?: Partial<import('./growth.ts').Habit> }
   | { kind: 'habitLog'; habit: import('./growth.ts').Habit; day: string }
+  | { kind: 'habitStats'; habit: import('./growth.ts').Habit; day?: string }
   | { kind: 'plan'; year: string; plan?: import('./growth.ts').Resolution; idea?: number }
   | { kind: 'review'; year: string }
   | { kind: 'note'; day: string }

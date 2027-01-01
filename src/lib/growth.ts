@@ -2,7 +2,15 @@ import { dateOf, offset } from './dates.ts'
 export const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
 export const everyDay = [1, 2, 3, 4, 5, 6, 0]
 export type HabitKind = 'build' | 'avoid' | 'count'
-export type HabitLog = { value?: number; rest?: boolean; note?: string }
+export type HabitLog = {
+  value?: number
+  rest?: boolean
+  note?: string
+  // Time of day the check-in was recorded, HH:MM, when it was logged today.
+  at?: string
+  // Streak checklist: ids of the substeps checked on this day.
+  steps?: string[]
+}
 // Flexible schedule ported from Streak's ScheduleUnit (days/weeks/months)
 // with interval support. `days` still carries the weekdays for weekly plans.
 export type HabitSchedule = {
@@ -32,6 +40,12 @@ export type Habit = {
   pinned?: boolean
   archived?: boolean
   photo?: boolean
+  // Streak checklist: substeps checked per day, and how many are needed.
+  steps?: { id: string; title: string }[]
+  stepsNeeded?: number
+  // Streak quantitative habits may be capped at the goal instead of "at least".
+  atMost?: boolean
+  category?: string
 }
 export type Step = { id: string; title: string; done: boolean }
 export type Resolution = {
@@ -351,7 +365,10 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
             plain(l) &&
             (l.value === undefined || count(l.value, h.kind === 'count' ? 10000000 : 1)) &&
             (l.rest === undefined || typeof l.rest === 'boolean') &&
-            (l.note === undefined || text(l.note, 500)),
+            (l.note === undefined || text(l.note, 500)) &&
+            (l.at === undefined || (text(l.at, 5) && /^([01]\d|2[0-3]):[0-5]\d$/.test(l.at))) &&
+            (l.steps === undefined ||
+              (Array.isArray(l.steps) && l.steps.length <= 40 && l.steps.every((x) => text(x, 100, true)))),
         ) &&
         (h.schedule === undefined ||
           (plain(h.schedule) &&
@@ -373,6 +390,14 @@ export function validGrowth(g: Growth, validDate: (x: unknown) => boolean) {
             (h.reminder.snooze === undefined || [5, 10, 15].includes(h.reminder.snooze)))) &&
         (h.color === undefined || text(h.color, 20)) &&
         (h.icon === undefined || text(h.icon, 40)) &&
+        (h.steps === undefined ||
+          (Array.isArray(h.steps) &&
+            h.steps.length <= 40 &&
+            new Set(h.steps.map((x) => x && x.id)).size === h.steps.length &&
+            h.steps.every((x) => x && text(x.id, 100, true) && text(x.title, 140, true)))) &&
+        (h.stepsNeeded === undefined || (count(h.stepsNeeded, 40) && h.stepsNeeded >= 1)) &&
+        (h.atMost === undefined || typeof h.atMost === 'boolean') &&
+        (h.category === undefined || text(h.category, 60)) &&
         (h.pinned === undefined || typeof h.pinned === 'boolean') &&
         (h.archived === undefined || typeof h.archived === 'boolean') &&
         (h.photo === undefined || typeof h.photo === 'boolean'),
