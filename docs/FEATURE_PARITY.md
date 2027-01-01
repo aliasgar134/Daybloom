@@ -250,7 +250,19 @@ ported Daybloom files, not copies.
 | Tiqo `lib/logic/{note_html.dart, note_table.dart, note_gaps.dart, note_refs.dart}` | `src/lib/noteHtml.ts` + `src/features/NoteRender.tsx` | Structured Markdown blocks (headings, lists, task lists, fences, `> [!kind]` callouts, GFM tables with alignment marks, `==mark==`, `{{gap}}`, `[[Note\|alias]]`, `![[embed]]`), rendered as React nodes with no `innerHTML`; `javascript:`/`data:` link targets dropped | tests: block types, aligned/padded table, inline span kinds, unsafe href rejection, missing-note links, outline, backlinks, unique titles; jsdom: preview renders heading, 2 marks, 1 gap, callout `tip`, table cells with left/right alignment, tasks, code |
 | Tiqo saved views, sections and reorder | `src/features/Planning.tsx`, `src/lib/taskEngine.ts` (`reorderTask`, `taskRank`) | Plan view + filter persist in `localStorage`, list grouped by section, keyboard "Move up/down" with a stored `rank` (validated by `records.ts`), board drag and drop between columns with the buttons kept as the keyboard route | test: `reorderTask` moves inside a section only, ends are no-ops, ranks survive `parseRecords` and a negative rank is rejected; jsdom: view persists after reload, board move button sets status `doing` |
 
-Remaining gaps after round 5 (stated, not hidden):
+Round 6 (hardening and depth, stated after the round-5 list):
+
+- Calendar import: `TZID` and `+hhmm` times are converted with the runtime's IANA data; an unknown zone skips that event and is counted in the preview, never read as device-local. Timed events with no end keep `durationKnown: false` and get a 30-minute placeholder that is written into the task notes. Identity is the UID plus occurrence, so two events with the same title and time both import; title matching is used only for events without a UID. Input size, event count and occurrence count are capped.
+- Streak: the heatmap has a 6-month and a 1-year view; a check-in can record money spent that day (typed by hand, summed only where entered, never estimated). Saving the check-in no longer wipes the day's checklist or check-in time.
+- Tiqo: checklist lines in notes link to Plan tasks by a trailing `^t-<id>`. Ticking the line completes the task and ticks that line in the note; a task completed in the Plan shows ticked in the note. "Add to Plan" creates a task from an unlinked line and writes its id back.
+
+Still not done (stated, not hidden):
+
+- Streak habit cover images and icon/colour pickers beyond the existing fields; a user-chosen image needs a safe file-picker and size check that are not built yet.
+- Tiqo command palette, canvas import/export with preview, and the book/document library with reading progress are not built. No PDF or EPUB viewer exists, and none is claimed.
+- The Plan-side tick updates the note's rendered view but not its raw `[ ]` text until the note is edited.
+- The Android shell is still uncompiled and untested on a device.
+- Checks are jsdom DOM flows (a harness kept under the git-ignored `.tmp/`), not a real browser; no screenshots or mobile visual QA were run.
 
 - Streak's cover images, daily-cost ("spent") totals and its cloud/sync features are not ported: they need fields Daybloom does not have and a network the app does not use.
 - Tiqo's note inks/columns, books/EPUB, canvas import, tasks-in-notes and the reference syntax (`tiqo-kind:` links) are not ported; `> [!columns]` callouts render as ordinary callouts.
