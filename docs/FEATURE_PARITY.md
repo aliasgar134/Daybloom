@@ -256,15 +256,23 @@ Round 6 (hardening and depth, stated after the round-5 list):
 - Streak: the heatmap has a 6-month and a 1-year view; a check-in can record money spent that day (typed by hand, summed only where entered, never estimated). Saving the check-in no longer wipes the day's checklist or check-in time.
 - Tiqo: checklist lines in notes link to Plan tasks by a trailing `^t-<id>`. Ticking the line completes the task and ticks that line in the note; a task completed in the Plan shows ticked in the note. "Add to Plan" creates a task from an unlinked line and writes its id back.
 
+Round 6 update (later commits on this branch):
+
+- Calendar import: a cancelled single instance (`RECURRENCE-ID` with `STATUS:CANCELLED`) now removes its slot from the series; before this it was dropped but the occurrence still appeared. Imported events with no end, and all-day events, are flagged `durationEstimated` and left out of the Tasks page's "planned" total, which says so.
+- Streak covers: a habit can use one of four built-in original vector covers, or a photo the user picks. Photos must be PNG, JPEG or WebP, judged by file signature (SVG is refused), under about 250 KB, and are stored only on this device. An icon picker offers a fixed list of 12 icons. Validation rejects unknown art, non-image data URLs and remote URLs.
+- Tiqo canvas: JSON Canvas import shows a preview before anything is written (duplicate warning, merge into an existing board or new board). Import never overwrites existing cards and gives imported cards fresh ids. Export downloads the board. Card links are http/https only; card bodies are plain text capped at 5,000 characters.
+- Tiqo command palette: Ctrl/Cmd+K or the header button. Searches tasks, notes, habits and pages; quick add for a task or a note; arrow keys, Enter and Escape; focus returns to the opener; recent commands are remembered (bounded, malformed storage ignored).
+
 Still not done (stated, not hidden):
 
-- Streak habit cover images and icon/colour pickers beyond the existing fields; a user-chosen image needs a safe file-picker and size check that are not built yet.
-- Tiqo command palette, canvas import/export with preview, and the book/document library with reading progress are not built. No PDF or EPUB viewer exists, and none is claimed.
+- Streak weekly strip and stat-chart polish, and a mobile layout pass, are not done beyond the existing views. Reduced motion follows the app's existing setting.
+- Tiqo's book/document library and reading progress are not built. No PDF or EPUB viewer exists, and none is claimed.
 - The Plan-side tick updates the note's rendered view but not its raw `[ ]` text until the note is edited.
+- Markdown "linear progress" is not a feature in the Tiqo reference, so it is not ported and has no test.
 - The Android shell is still uncompiled and untested on a device.
 - Checks are jsdom DOM flows (a harness kept under the git-ignored `.tmp/`), not a real browser; no screenshots or mobile visual QA were run.
 
-- Streak's cover images, daily-cost ("spent") totals and its cloud/sync features are not ported: they need fields Daybloom does not have and a network the app does not use.
-- Tiqo's note inks/columns, books/EPUB, canvas import, tasks-in-notes and the reference syntax (`tiqo-kind:` links) are not ported; `> [!columns]` callouts render as ordinary callouts.
+- Streak's cloud/sync features are not ported: they need a network the app does not use. Cover images and daily-cost totals are ported as described above (cost is user-entered only).
+- Tiqo's note inks/columns, books/EPUB and the reference syntax (`tiqo-kind:` links) are not ported; `> [!columns]` callouts render as ordinary callouts. Canvas import/export is ported as described above.
 - The Android shell is still uncompiled and untested on a device; nothing in this round claims APK or watch behaviour.
 - No Chromium in this environment, so the visual checks are jsdom DOM checks, not screenshots.
