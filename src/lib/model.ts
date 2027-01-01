@@ -117,8 +117,10 @@ export function upgradeData(value: Data): Data {
   if (value.version === 2 && value.life) {
     // A journal written before a collection existed gains it here, empty, so
     // every reader can rely on the array being present.
-    if (Array.isArray(value.life.boards)) return value
-    return { ...value, version: 2, life: { ...value.life, boards: value.life.boards ?? [] } }
+    const boards = Array.isArray(value.life.boards) ? value.life.boards : []
+    const mealPlan = value.life.mealPlan ?? freshLifeData().mealPlan
+    if (boards === value.life.boards && mealPlan === value.life.mealPlan) return value
+    return { ...value, version: 2, life: { ...value.life, boards, mealPlan } }
   }
   const life = freshLifeData()
   if (value.life) {

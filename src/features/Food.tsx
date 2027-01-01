@@ -17,6 +17,9 @@ import {
   Utensils,
 } from 'lucide-react'
 import { useApp, type Panel } from '../lib/context.tsx'
+import { GroceryListCard, MealPlanCard, RecipesCard, WaterGoalCard } from './MealPlanning.tsx'
+import { FavouritesCard } from './Favourites.tsx'
+import { weekDays } from '../lib/maintenance.ts'
 import {
   Button,
   CardTitle,
@@ -281,10 +284,15 @@ export function FoodPage() {
       <div className="page-grid">
         <div className="stack">
           <Energy result={result} profile={diet.profile} />
+          <MealPlanCard day={day} />
           <Meals day={day} result={result} />
+          <RecipesCard />
         </div>
         <div className="stack">
           <NutrientList result={result} profile={diet.profile} />
+          <WaterGoalCard day={day} />
+          <GroceryListCard days={weekDays(day)} />
+          <FavouritesCard day={day} />
           <section className="card info-card">
             <CardTitle icon={BookOpen} tone="purple" title="About the numbers" />
             <p className="subtle">

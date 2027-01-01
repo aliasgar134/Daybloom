@@ -12,6 +12,8 @@ import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
 import { habitReminderOccurrences } from '../src/lib/device.ts'
 import { wearableDaily } from '../src/lib/maintenance.ts'
 import { limitActiveAt, limitDecision, scheduleText as limitScheduleText, validLimits } from '../src/lib/limits.ts'
+import { precision, scale } from '../src/lib/food.ts'
+import { addWater, cookedYield, freshMealPlan, groceryList, portionGrams, recipeAsFood, recipeNutrients, validMealPlan, validRecipe, waterFor } from '../src/lib/mealPlan.ts'
 import { applyPlan, confirmationIdFor, parsePlan, resolvePlan, undoReceipts } from '../src/lib/assistantBrain.ts'
 import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
 import { createSeries } from '../src/lib/repetition.ts'
@@ -621,11 +623,71 @@ test('an owner release expires by itself and a cooldown sticks after passing the
 test('limit schema rejects unknown rules and impossible windows', () => {
   const base = { id: 'l1', name: 'Instagram', pkg: 'com.instagram.android', minutes: 30 }
   assert.equal(validLimits([base]), true)
-  assert.equal(validLimits([{ ...base, rule: 'hide' }]), false)
+  assert.equal(validLimits([{ ...base, rule: 'hide' as never }]), false)
   assert.equal(validLimits([{ ...base, windows: [{ from: 600, to: 600 }] }]), false)
   assert.equal(validLimits([{ ...base, windows: [{ from: 0, to: 1441 }] }]), false)
   assert.equal(validLimits([{ ...base, days: [7] }]), false)
   assert.equal(validLimits([{ ...base, cooldownMinutes: 999 }]), false)
   assert.equal(validLimits([{ ...base, releasedUntil: -5 }]), false)
   assert.equal(validLimits([{ ...base, releasedUntil: 1735689600000 }]), true)
+})
+
+test('a recipe prices its portions from the cooked yield, not the raw weight', () => {
+  const foods = new Map([
+    ['dal', { code: 'dal', name: 'Lentils', group: 1, nut: { kcal: 116, protein: 9 }, portions: [['1 cup', 198]] }],
+    ['ghee', { code: 'ghee', name: 'Ghee', group: 1, nut: { kcal: 900 }, portions: [['1 tsp', 5]] }],
+  ]) as never
+  const recipe = {
+    id: 'r1', name: 'Dal', parts: [{ code: 'dal', grams: 200 }, { code: 'ghee', grams: 10 }],
+    rawGrams: 210, cookedGrams: 630, portions: 3, created: '2027-01-01',
+  }
+  assert.equal(cookedYield(recipe), 3, 'the dal tripled in weight as it cooked')
+  assert.equal(portionGrams(recipe), 210, 'each of three portions is 210 g of the cooked dish')
+  const { nut } = recipeNutrients(recipe, foods)
+  // 200 g dal = 232 kcal, 10 g ghee = 90 kcal → 322 kcal over 630 g cooked = 51.1 kcal/100 g.
+  assert.equal(nut.kcal, 51.1)
+  const food = recipeAsFood(recipe, foods)!
+  assert.equal(food.code, 'recipe-r1')
+  assert.deepEqual(food.portions[0], ['1 portion', 210])
+  assert.equal(precision(scale(food.nut, 210).kcal, 1), 107.3, 'one portion is about 107 kcal')
+  // Without a cooked weight the portion is the raw weight and the yield is 1.
+  const raw = { ...recipe, cookedGrams: undefined }
+  assert.equal(cookedYield(raw), 1)
+  assert.equal(portionGrams(raw), 70)
+  // Unknown nutrients stay unknown: a recipe with no ghee data has no fat figure.
+  const missing = new Map([['dal', { code: 'dal', name: 'Lentils', group: 1, nut: { kcal: 116 }, portions: [] }]])
+  assert.equal(recipeNutrients({ ...recipe, parts: [{ code: 'dal', grams: 200 }], rawGrams: 200 }, missing as never).nut.protein, undefined)
+})
+
+test('the grocery list adds every planned recipe’s ingredients', () => {
+  const foods = new Map([
+    ['dal', { code: 'dal', name: 'Lentils', group: 1, nut: { kcal: 116 }, portions: [] }],
+    ['ghee', { code: 'ghee', name: 'Ghee', group: 1, nut: { kcal: 900 }, portions: [] }],
+  ]) as never
+  const recipe = { id: 'r1', name: 'Dal', parts: [{ code: 'dal', grams: 200 }, { code: 'ghee', grams: 10 }], rawGrams: 210, cookedGrams: 630, portions: 3, created: '2027-01-01' }
+  const plan = [{ day: '2027-01-01', slots: [{ meal: 'Lunch' as const, recipeId: 'r1', portions: 3 }] }]
+  const list = groceryList(plan, [recipe], foods)
+  const dal = list.find((i) => i.code === 'dal')!
+  assert.equal(dal.grams, 200, 'three portions of a three-portion recipe need the full batch of raw dal')
+  assert.equal(dal.from.includes('recipe'), true)
+  // Two portions of the same recipe is two thirds of the batch.
+  const half = groceryList([{ day: '2027-01-01', slots: [{ meal: 'Lunch' as const, recipeId: 'r1', portions: 2 }] }], [recipe], foods)
+  assert.equal(Math.round(half.find((i) => i.code === 'dal')!.grams), 133)
+})
+
+test('meal plan validation rejects impossible recipes and keeps optional fields', () => {
+  const fresh = freshMealPlan()
+  assert.equal(validMealPlan(fresh), true)
+  const recipe = { id: 'r1', name: 'Dal', parts: [{ code: 'dal', grams: 200 }], rawGrams: 200, portions: 2, created: '2027-01-01' }
+  assert.equal(validRecipe(recipe), true)
+  assert.equal(validRecipe({ ...recipe, portions: 0 }), false)
+  assert.equal(validRecipe({ ...recipe, parts: [] }), false)
+  assert.equal(validRecipe({ ...recipe, parts: [{ code: 'dal', grams: 0 }] }), false)
+  assert.equal(validRecipe({ ...recipe, cookedGrams: -5 }), false)
+  const full = { ...fresh, recipes: [recipe], plan: [{ day: '2027-01-01', slots: [{ meal: 'Lunch' as const, recipeId: 'r1' }] }], water: { '2027-01-01': 1500 } }
+  assert.equal(validMealPlan(full), true)
+  assert.equal(validMealPlan({ ...full, water: { '2027-01-01': 999999 } }), false)
+  assert.equal(validMealPlan({ ...full, plan: [{ day: 'bad', slots: [] }] }), false)
+  assert.equal(waterFor(addWater(full, '2027-01-02', 500), '2027-01-02'), 500)
+  assert.equal(waterFor(addWater(full, '2027-01-02', -900), '2027-01-02'), 0, 'water never goes below zero')
 })

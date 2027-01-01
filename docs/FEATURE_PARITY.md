@@ -209,3 +209,24 @@ Consequence: every row below that depends on Android is at best
 | Habit import | implemented | **Habits → Import habits from a file** reads CSV or JSON, previews before saving, carries schedule/reminder/snooze, skips unusable rows, never rewrites existing check-ins |
 | In-browser verification | partially verified | a jsdom run of the production bundle exercised create board → add cards → rename → drag → link → zoom → delete, and import preview → confirm. Gesture feel on a real touch screen is **not** verified |
 | Android build / device | **not verified** | no JDK, Android SDK or device in this environment; `HealthReader.java` API signatures were re-checked against the published Health Connect reference (`AggregateRecordsResponse.get(AggregationType)`, `HealthConnectManager.aggregate(request, executor, OutcomeReceiver)`) but the file is **uncompiled** |
+
+## Safe limit rules, meal planning and honest wearable totals (round 4)
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| User-selected app-limit schedule (days + time windows) | implemented | `AppLimit.days`/`windows`, `limitActiveAt()` in `src/lib/limits.ts`, edited in the limit sheet and honoured by `AppLimitJob.scheduled()` |
+| Rule strength: remind / pause screen / block | implemented | `limitRules` + `ruleFor()` + `limitDecision()`; the effective rule is reported, never stronger than the phone can apply |
+| Honest "supported vs warning-only" enforcement | implemented | `device.limitSupport()` (Android bridge) reports what this build can enforce; the UI and Android both say when a block is only a warning. This build reports `block:false, nudge:false`, so limits are reminders on device today |
+| Persistent expiry and cooldown | implemented | `releasedUntil` (own expiry stamp, ends by itself, dropped if the rule changes) and `cooldownMinutes` held for a window after the limit is passed |
+| Owner override / emergency access | implemented | **Release for 10 minutes** in the limit sheet plus "end the release now"; nothing resists uninstall or permission changes — there is no anti-uninstall or security-bypass code |
+| Reboot / permission / deny tests | partially verified | unit tests cover schedule, release expiry, cooldown and schema; `AppLimitJob` re-arms after an app update through `BootReceiver` (no BOOT_COMPLETED, no new permission) and re-arms when Daybloom is opened. **Not compiled or run on a device** — no JDK/SDK here, so denial paths and reboot behaviour are unverified |
+| Recipe with cooked yield and portions | implemented | `src/features/MealPlanning.tsx` + `src/lib/mealPlan.ts`; `cookedYield()`/`portionGrams()`/`recipeNutrients()`; cooked weight optional (blank = raw), stated on screen |
+| Meal planning per slot | implemented | Plan a recipe into a meal for a day, then "Log it" writes a real diary entry (verified in jsdom) |
+| Grocery list | implemented | `groceryList()` sums each planned recipe's ingredients for the shown week |
+| Water goal | implemented | Plan water against `goals.water`; "Move to health log" writes it into the day's health record without double counting |
+| Favourite foods | implemented | Starred in the food sheet, stored by food code in `diet.favorites`, shown in a Favourites card for one-tap logging (verified in jsdom) |
+| Undo cannot overwrite later edits | implemented | receipts now carry `after`; `undoReceipts()` restores a `health`/habit value only when the stored value still equals what the receipt wrote |
+| Wearable aggregation by source priority | implemented | `wearableDaily()` picks by priority, counts held-back sources, keeps source labels; heart rate/HRV/stress/SpO2 are never summed |
+| Source labels, missing stages, unknown timestamps | implemented | each table value shows its source and how many readings were set aside; `untimed` flags a day total with no end time; no value is invented |
+| HONOR Health export model/region specific | **unverified** | no HONOR Health export in this environment; Xiaomi Watch 6 Active documentation is not evidence for this watch, and no claim is made from it |
+| Android build / device | **not verified** | unchanged: no JDK, SDK or device |

@@ -3,6 +3,7 @@
 // Every record carries a stable id, a day key and a source so the app can
 // separate verified, user-provided, estimated and suggested values.
 import { localDate } from './dates.ts'
+import { freshMealPlan, validMealPlan, type MealPlan } from './mealPlan.ts'
 
 export const lifeVersion = 2
 
@@ -310,6 +311,7 @@ export type Transcript = {
 export type LifeData = {
   notes: Note[]
   boards: CanvasBoard[]
+  mealPlan: MealPlan
   flashcards: Flashcard[]
   study: StudyState
   sleep: Record<string, SleepRecord[]>
@@ -352,6 +354,7 @@ export function freshLifeData(): LifeData {
   return {
     notes: [],
     boards: [],
+    mealPlan: freshMealPlan(),
     flashcards: [],
     study: freshStudy(),
     sleep: {},
@@ -821,6 +824,7 @@ export const validLifeData = (l: unknown): l is LifeData =>
   // Boards are optional on older records: a journal saved before the canvas
   // existed simply has none and is upgraded with an empty list.
   (l.boards === undefined || (Array.isArray(l.boards) && l.boards.length <= 60 && l.boards.every(validBoard))) &&
+  (l.mealPlan === undefined || validMealPlan(l.mealPlan)) &&
   Array.isArray(l.flashcards) &&
   l.flashcards.length <= 50000 &&
   l.flashcards.every(validCard) &&

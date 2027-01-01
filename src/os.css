@@ -1705,3 +1705,110 @@ html.reduce-motion .skeleton {
   color: var(--accent-strong, var(--accent));
   opacity: 0.85;
 }
+
+/* ------------------------------------------------- meal planning cards --- */
+.recipe-list,
+.plan-slots,
+.grocery-list,
+.favourite-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.recipe-list li,
+.plan-slots li,
+.favourite-list li,
+.grocery-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--paper);
+}
+.recipe-open {
+  flex: 1;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.recipe-list small,
+.favourite-list small,
+.grocery-list small {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+.ingredient-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ingredient-options button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--card);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.recipe-parts .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recipe-parts input[type='number'] {
+  width: 96px;
+}
+.plan-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.grocery-list li label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.grocery-list li small {
+  font-variant-numeric: tabular-nums;
+}
+.water-goal-card .chips {
+  margin-top: 10px;
+}
+.limit-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+.day-picker,
+.window-picker {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.day-picker legend,
+.window-picker legend {
+  font-size: 0.8rem;
+  color: var(--muted);
+  padding: 0 0 4px;
+}
+.window-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.8rem;
+}
