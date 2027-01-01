@@ -4,6 +4,14 @@ import { access, device, mergeUsage, schedule, type Access } from './device.ts'
 import { localDate } from './dates.ts'
 import { mode, persist, restore, clearRecords } from './records.ts'
 import { sampleData } from './samples.ts'
+import { syncNotesToTasks } from './noteSync.ts'
+
+// Applies the done-state changes of tasks to linked note lines, when the task list changed.
+function applyPlanSync(prev: Data, next: Data): Data {
+  if (!next.life || prev.tasks === next.tasks) return next
+  const notes = syncNotesToTasks(next.life.notes, prev.tasks, next.tasks)
+  return notes === next.life.notes ? next : { ...next, life: { ...next.life, notes } }
+}
 
 export { pageNames }
 import { pageNames } from './pages.ts'
@@ -60,6 +68,8 @@ export type Panel =
   | { kind: 'import'; records: Data }
   | { kind: 'calendarImport' }
   | { kind: 'canvasImport'; text: string; name: string }
+  | { kind: 'bookEdit'; id?: string; draft?: Partial<import('./library.ts').LibraryBook> }
+  | { kind: 'bookRead'; id: string }
 type Toast = { text: string; undo?: () => void }
 type Change = (fn: (d: Data) => Data) => void
 type ScreenStart = { date: string; week: boolean }
@@ -117,7 +127,9 @@ export function timerLeft(timer: Timer) {
 export function AppProvider({ children }: { children: ReactNode }) {
   const [init] = useState(initial)
   const [sample, setSample] = useState(init.sample)
-  const [data, update] = useState<Data>(init.data)
+  const [data, setData] = useState<Data>(init.data)
+  // Every write passes through here, so a Plan change keeps linked note checkboxes in step.
+  const update = useCallback<Change>((fn) => setData((prev) => applyPlanSync(prev, fn(prev))), [])
   const [now, setNow] = useState(() => new Date())
   const today = localDate(now)
   const [page, setPage] = useState<Page>(currentPage)
@@ -306,7 +318,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       persist(value, useSample)
       setSuspended(false)
       setSample(useSample)
-      update(value)
+      setData(value)
       setMessages([])
       setNotice(null)
       navigate('today')
@@ -320,7 +332,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       device?.schedule(JSON.stringify({ tasks: [], timer: null }))
       device?.limitWatch?.('[]')
       setSample(false)
-      update(emptyData())
+      setData(emptyData())
       setSuspended(false)
       setStorageError(false)
       setMessages([])

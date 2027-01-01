@@ -1,3 +1,4 @@
+import { validLibrary, type LibraryBook } from './library.ts'
 // Daybloom Life OS records: knowledge, study, sleep, skin, recovery,
 // wearables, scheduling, 2027 planning and the assistant transcript.
 // Every record carries a stable id, a day key and a source so the app can
@@ -317,6 +318,8 @@ export type Transcript = {
 export type LifeData = {
   notes: Note[]
   boards: CanvasBoard[]
+  // Optional on older journals: absent means an empty library.
+  books?: LibraryBook[]
   mealPlan: MealPlan
   flashcards: Flashcard[]
   study: StudyState
@@ -360,6 +363,7 @@ export function freshLifeData(): LifeData {
   return {
     notes: [],
     boards: [],
+    books: [],
     mealPlan: freshMealPlan(),
     flashcards: [],
     study: freshStudy(),
@@ -844,6 +848,7 @@ export const validLifeData = (l: unknown): l is LifeData =>
   // Boards are optional on older records: a journal saved before the canvas
   // existed simply has none and is upgraded with an empty list.
   (l.boards === undefined || (Array.isArray(l.boards) && l.boards.length <= 60 && l.boards.every(validBoard))) &&
+  (l.books === undefined || validLibrary(l.books)) &&
   (l.mealPlan === undefined || validMealPlan(l.mealPlan)) &&
   Array.isArray(l.flashcards) &&
   l.flashcards.length <= 50000 &&

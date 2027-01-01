@@ -12,6 +12,7 @@
     "start": "node scripts/serve.mjs",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:flow": "node tests/flow/run.mjs",
     "test:e2e": "playwright test",
     "android": "npm run build && bash scripts/android.sh",
     "test:android": "bash scripts/test-android.sh",

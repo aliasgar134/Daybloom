@@ -4,6 +4,7 @@ import { Button, IconButton } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { makeTask, newId } from '../lib/model.ts'
 import { toggleDone } from '../lib/taskEngine.ts'
+import { LibraryView } from './Library.tsx'
 import { localDate, offset, formatDate } from '../lib/dates.ts'
 import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
 import { CanvasBoardPanel } from './Canvas.tsx'
@@ -72,7 +73,7 @@ export function backlinks(notes: Note[], title: string) {
 }
 export { backlinkIndex, outlineOf }
 
-type View = 'notes' | 'cards' | 'graph' | 'canvas'
+type View = 'notes' | 'cards' | 'graph' | 'canvas' | 'library'
 
 // The command palette sets this to open one note when Knowledge mounts. It is read once and cleared.
 export const pendingNoteOpen: { id: string | null } = { id: null }
@@ -207,6 +208,9 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
       </header>
       {panels}
       <div className="segmented" role="tablist" aria-label="Knowledge views">
+        <button role="tab" aria-selected={view === 'library'} className={view === 'library' ? 'on' : ''} onClick={() => setView('library')}>
+          Library {(life?.books?.length ?? 0) ? `· ${life?.books?.length}` : ''}
+        </button>
         <button role="tab" aria-selected={view === 'notes'} className={view === 'notes' ? 'on' : ''} onClick={() => setView('notes')}>
           Notes
         </button>
@@ -221,6 +225,7 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
         </button>
       </div>
 
+      {view === 'library' && <LibraryView />}
       {view === 'canvas' && (
         <CanvasBoardPanel noteTitles={notes.map((n) => ({ id: n.id, title: n.title || 'Untitled note' }))} />
       )}
