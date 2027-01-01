@@ -229,4 +229,5 @@ Consequence: every row below that depends on Android is at best
 | Wearable aggregation by source priority | implemented | `wearableDaily()` picks by priority, counts held-back sources, keeps source labels; heart rate/HRV/stress/SpO2 are never summed |
 | Source labels, missing stages, unknown timestamps | implemented | each table value shows its source and how many readings were set aside; `untimed` flags a day total with no end time; no value is invented |
 | HONOR Health export model/region specific | **unverified** | no HONOR Health export in this environment; Xiaomi Watch 6 Active documentation is not evidence for this watch, and no claim is made from it |
+| Week / day / agenda calendar views | implemented | `src/features/Calendar.tsx` now has Month, Week, Day and Agenda views over the same `data.tasks`: a week grid, a day timeline splitting timed from untimed tasks, and a date-ordered agenda of what is still open |
 | Android build / device | **not verified** | unchanged: no JDK, SDK or device |

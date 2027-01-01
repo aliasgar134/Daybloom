@@ -1812,3 +1812,86 @@ html.reduce-motion .skeleton {
   margin-top: 6px;
   font-size: 0.8rem;
 }
+
+/* ---------------------------------------------------- calendar views --- */
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.week-day {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  background: var(--paper);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 130px;
+}
+.week-day.today {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.week-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.week-day ul,
+.timeline,
+.timeline-untimed,
+.agenda ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.week-day li button,
+.timeline li button,
+.agenda button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  font-size: 0.82rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+.week-day li button.done,
+.timeline li button.done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.week-day li small,
+.agenda small {
+  color: var(--muted);
+  font-size: 0.68rem;
+  margin-left: 6px;
+}
+.timeline li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.timeline time {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong, var(--accent));
+  font-size: 0.8rem;
+  min-width: 46px;
+}
+.agenda h4 {
+  margin: 12px 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.agenda h4.today {
+  color: var(--accent-strong, var(--accent));
+}

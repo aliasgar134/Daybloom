@@ -11,6 +11,8 @@ import {
 } from 'lucide-react'
 import { Button, CardTitle, DeleteControl, IconButton, LinkButton, Sheet } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
+import { weekDays as weekFrom } from '../lib/maintenance.ts'
+import { offset, labelDay as labelDayName } from '../lib/dates.ts'
 import { dailyTasks } from '../lib/model.ts'
 import { dateOf, formatDate, labelDay } from '../lib/dates.ts'
 import { dailyHabits, everyDay, monthCells, monthShift, weekdays } from '../lib/growth.ts'
@@ -59,9 +61,135 @@ function RecurringCard({ day }: { day: string }) {
   )
 }
 
+type CalView = 'month' | 'week' | 'day' | 'agenda'
+
+// Week, day and agenda views over the same task list. Nothing here is a second
+// copy of the data: each view is a different window onto data.tasks.
+function WeekView({ day, pick }: { day: string; pick: (d: string) => void }) {
+  const { data, today, open } = useApp()
+  const days = weekFrom(day)
+  return (
+    <section className="card week-card">
+      <h3>Week of {formatDate(days[0], { month: 'short', day: 'numeric' })}</h3>
+      <div className="week-grid">
+        {days.map((d) => {
+          const tasks = data.tasks.filter((t) => t.day === d && !t.planStep)
+          return (
+            <div key={d} className={'week-day' + (d === today ? ' today' : '')}>
+              <button className="week-head" onClick={() => pick(d)}>
+                <strong>{formatDate(d, { weekday: 'short' })}</strong>
+                <span>{formatDate(d, { month: 'short', day: 'numeric' })}</span>
+              </button>
+              {tasks.length ? (
+                <ul>
+                  {tasks.map((t) => (
+                    <li key={t.id} className={t.done ? 'done' : ''}>
+                      <button onClick={() => open({ kind: 'task', task: t })}>{t.title}</button>
+                      {t.time && <small>{t.time}</small>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="subtle small">Nothing planned</p>
+              )}
+              <button className="link small" onClick={() => open({ kind: 'task', task: { day: d } })}>
+                <Plus size={13} /> Add
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function DayTimeline({ day }: { day: string }) {
+  const { data, open } = useApp()
+  const tasks = data.tasks
+    .filter((t) => t.day === day && !t.planStep)
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'))
+  const timed = tasks.filter((t) => t.time)
+  const untimed = tasks.filter((t) => !t.time)
+  return (
+    <section className="card day-timeline-card">
+      <h3>{labelDay(day, day)} by time</h3>
+      {!tasks.length ? (
+        <p className="subtle">No tasks on this day.</p>
+      ) : (
+        <>
+          {timed.length > 0 && (
+            <ol className="timeline">
+              {timed.map((t) => (
+                <li key={t.id}>
+                  <time>{t.time}</time>
+                  <button className={t.done ? 'done' : ''} onClick={() => open({ kind: 'task', task: t })}>
+                    {t.title}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {untimed.length > 0 && (
+            <>
+              <h4 className="hint small">Any time today</h4>
+              <ul className="timeline-untimed">
+                {untimed.map((t) => (
+                  <li key={t.id}>
+                    <button className={t.done ? 'done' : ''} onClick={() => open({ kind: 'task', task: t })}>
+                      {t.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function AgendaView({ day }: { day: string }) {
+  const { data, open, today } = useApp()
+  const upcoming = data.tasks
+    .filter((t) => t.day >= day && !t.planStep && !t.done)
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.time || '99:99').localeCompare(b.time || '99:99'))
+    .slice(0, 40)
+  const grouped = new Map<string, typeof upcoming>()
+  for (const t of upcoming) grouped.set(t.day, [...(grouped.get(t.day) ?? []), t])
+  return (
+    <section className="card agenda-card">
+      <h3>Agenda from {formatDate(day, { month: 'short', day: 'numeric' })}</h3>
+      {!grouped.size ? (
+        <p className="subtle">Nothing upcoming. Add a task and it appears here in date order.</p>
+      ) : (
+        <ol className="agenda">
+          {[...grouped.entries()].map(([d, list]) => (
+            <li key={d}>
+              <h4 className={d === today ? 'today' : ''}>{labelDayName(d, today)}</h4>
+              <ul>
+                {list.map((t) => (
+                  <li key={t.id}>
+                    <button onClick={() => open({ kind: 'task', task: t })}>
+                      {t.time ? `${t.time} · ` : ''}
+                      {t.title}
+                    </button>
+                    {t.series && <small>repeats</small>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
 export function CalendarPage() {
   const { data, today, navigate, open } = useApp()
   const [selected, pick] = useState('')
+  const [view, setView] = useState<CalView>('month')
   const day = selected || today
   const tasks = dailyTasks(data, day)
   const counts = new Map<string, number>()
@@ -82,6 +210,55 @@ export function CalendarPage() {
           Add task
         </Button>
       </header>
+      <div className="segmented" role="tablist" aria-label="Calendar views">
+        {(
+          [
+            ['month', 'Month'],
+            ['week', 'Week'],
+            ['day', 'Day'],
+            ['agenda', 'Agenda'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={view === id}
+            className={view === id ? 'on' : ''}
+            onClick={() => setView(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === 'week' && (
+        <div className="stack">
+          <div className="spread">
+            <IconButton label="Previous week" onClick={() => pick(offset(weekFrom(day)[0], -7))}>
+              <ChevronLeft size={19} />
+            </IconButton>
+            <IconButton label="Next week" onClick={() => pick(offset(weekFrom(day)[0], 7))}>
+              <ChevronRight size={19} />
+            </IconButton>
+          </div>
+          <WeekView day={day} pick={pick} />
+        </div>
+      )}
+      {view === 'day' && (
+        <div className="stack">
+          <div className="spread">
+            <IconButton label="Previous day" onClick={() => pick(offset(day, -1))}>
+              <ChevronLeft size={19} />
+            </IconButton>
+            <strong>{labelDay(day, today)}</strong>
+            <IconButton label="Next day" onClick={() => pick(offset(day, 1))}>
+              <ChevronRight size={19} />
+            </IconButton>
+          </div>
+          <DayTimeline day={day} />
+        </div>
+      )}
+      {view === 'agenda' && <AgendaView day={day} />}
+      {view === 'month' && (
       <div className="page-grid">
         <div className="stack">
           <section className="card month-card">
@@ -214,6 +391,7 @@ export function CalendarPage() {
           </section>
         </div>
       </div>
+      )}
     </div>
   )
 }
