@@ -278,3 +278,138 @@ test('habit reminders expand only on scheduled days, inside the next week', () =
   const days = list.map((item) => new Date(item.at).toDateString())
   assert.equal(new Set(days.map((d) => new Date(d).getDay())).size <= 3, true)
 })
+
+// ------------------------------------------------------------- sleep data ---
+test('a duration-only capture never gets an invented bedtime or wake time', () => {
+  const night = sleepRecordFromCapture('2027-01-01', { sleep: 430 })
+  assert.ok(night)
+  assert.equal(night.minutes, 430)
+  assert.equal(night.start, undefined, 'no start time is invented')
+  assert.equal(night.end, undefined, 'no end time is invented')
+  assert.equal(night.source, 'device')
+  // One timestamp without the other is not a measured night either.
+  const half = sleepRecordFromCapture('2027-01-01', { sleep: 430, sleepEnd: '2027-01-01T06:20:00' })
+  assert.equal(half?.start, undefined)
+  assert.equal(half?.end, undefined)
+  // An out-of-order pair is rejected as a window, not silently swapped.
+  const backwards = sleepRecordFromCapture('2027-01-01', {
+    sleep: 430,
+    sleepStart: '2027-01-01T06:20:00',
+    sleepEnd: '2026-12-31T23:10:00',
+  })
+  assert.equal(backwards?.start, undefined)
+  assert.equal(backwards?.end, undefined)
+  // Measured start and end are kept, and only then are stages attached.
+  const measured = sleepRecordFromCapture('2027-01-01', {
+    sleep: 430,
+    sleepStart: '2026-12-31T23:10:00',
+    sleepEnd: '2027-01-01T06:20:00',
+    sleepStages: { deep: 90, light: 220, rem: 100, awake: 20 },
+  })
+  assert.equal(measured?.start, '2026-12-31T23:10:00')
+  assert.equal(measured?.end, '2027-01-01T06:20:00')
+  assert.deepEqual(measured?.stages, { deep: 90, light: 220, rem: 100, awake: 20 })
+  const stagesWithoutWindow = sleepRecordFromCapture('2027-01-01', {
+    sleep: 430,
+    sleepStages: { deep: 90, light: 220, rem: 100, awake: 20 },
+  })
+  assert.equal(stagesWithoutWindow?.stages, undefined, 'stage minutes need a measured window')
+  // A night that crosses New Year keeps its own two days.
+  const newYear = sleepRecordFromCapture('2027-01-01', {
+    sleep: 400,
+    sleepStart: '2026-12-31T23:00:00',
+    sleepEnd: '2027-01-01T06:00:00',
+  })
+  assert.equal(newYear?.start?.slice(0, 10), '2026-12-31')
+  assert.equal(newYear?.end?.slice(0, 10), '2027-01-01')
+})
+
+test('bedtime and regularity use measured nights only, and say how many were left out', () => {
+  const timed = (id: string, day: string, start: string, end: string, minutes: number): SleepRecord => ({
+    id,
+    day,
+    start,
+    end,
+    minutes,
+    source: 'manual',
+  })
+  const sleep: Record<string, SleepRecord[]> = {
+    '2026-12-30': [timed('a', '2026-12-30', '2026-12-29T23:00:00', '2026-12-30T07:00:00', 480)],
+    '2026-12-31': [timed('b', '2026-12-31', '2026-12-30T23:30:00', '2026-12-31T06:30:00', 420)],
+    '2027-01-01': [{ id: 'c', day: '2027-01-01', minutes: 300, source: 'device' }],
+  }
+  const insights = sleepInsights(sleep)
+  assert.equal(insights.nights.length, 3)
+  assert.equal(insights.average, (480 + 420 + 300) / 3, 'the duration-only night still counts in the average')
+  assert.equal(insights.timedNights, 2)
+  assert.equal(insights.untimedNights, 1)
+  // Bedtime is the mean of the two real bedtimes (23:00 and 23:30), not pulled
+  // towards midnight by a record that had no bedtime at all.
+  assert.equal(insights.bedAvg, 23 * 60 + 15)
+  assert.equal(insights.spread, 30)
+  const noTimes = sleepInsights({ '2027-01-01': [{ id: 'd', day: '2027-01-01', minutes: 300, source: 'device' }] })
+  assert.equal(noTimes.average, 300)
+  assert.equal(noTimes.bedAvg, undefined, 'no measured bedtime means no bedtime figure')
+  assert.equal(noTimes.consistency, undefined)
+  assert.equal(noTimes.untimedNights, 1)
+})
+
+test('duration-only sleep records survive storage validation and partial timestamps do not', () => {
+  const data = emptyData()
+  data.life = data.life ?? emptyData().life!
+  data.life.sleep = {
+    '2027-01-01': [
+      { id: 'd1', day: '2027-01-01', minutes: 430, source: 'device' },
+      { id: 'd2', day: '2027-01-01', start: '2026-12-31T23:10', end: '2027-01-01T06:20', minutes: 430, source: 'device' },
+    ],
+  }
+  const round = parseRecords(JSON.stringify(data), true)
+  assert.ok(round)
+  assert.equal(round.life?.sleep['2027-01-01'].length, 2)
+  const broken = emptyData()
+  broken.life = broken.life ?? emptyData().life!
+  broken.life.sleep = {
+    '2027-01-01': [{ id: 'd3', day: '2027-01-01', start: '2026-12-31T23:10', minutes: 430, source: 'device' } as never],
+  }
+  // A lone start timestamp is rejected outright, so it can never be stored and
+  // then read back as if it were a measured bedtime.
+  assert.throws(() => parseRecords(JSON.stringify(broken), true), /valid Daybloom backup/)
+})
+
+test('wearable totals carry no invented measurement window and merge safely', () => {
+  const records = recordsFromHealthCapture('2027-01-01', { steps: 4200, distance: 3100, activeCalories: 310, oxygen: 97 })
+  const steps = records.find((r) => r.metric === 'steps')
+  assert.equal(steps?.end, undefined, 'a day total has no measurement end time')
+  assert.equal(steps?.start, '2027-01-01T00:00:00')
+  const spo2 = records.find((r) => r.metric === 'spo2')
+  assert.equal(spo2?.unit, 'percent')
+  assert.equal(spo2?.value, 97)
+  assert.equal(records.find((r) => r.metric === 'sleep'), undefined, 'no sleep reply means no sleep record, not zero')
+  // A watch that reported only a sleep duration still gets a record, with the
+  // source kept and no window invented.
+  const sleepOnly = recordsFromHealthCapture('2027-01-01', { sleep: 430 })
+  const sleep = sleepOnly.find((r) => r.metric === 'sleep')
+  assert.equal(sleep?.value, 430)
+  assert.equal(sleep?.end, undefined)
+  // The same capture read twice replaces the record in place.
+  const twice = mergeWearableRecords(records, recordsFromHealthCapture('2027-01-01', { steps: 4200, distance: 3100, activeCalories: 310, oxygen: 97 }))
+  assert.equal(twice.records.filter((r) => r.metric === 'steps').length, 1)
+  assert.equal(twice.skipped, records.length)
+  // A higher-priority source wins on a day total; the loser is not added on top.
+  const watch = { id: 'honor:2027-01-01:steps', source: 'honor', metric: 'steps', day: '2027-01-01', start: '2027-01-01T00:00:00', value: 4700, unit: 'steps', device: 'HONOR Watch' }
+  const merged = mergeWearableRecords(records, [watch])
+  assert.equal(merged.records.filter((r) => r.metric === 'steps').length, 1)
+  assert.equal(merged.records.find((r) => r.metric === 'steps')?.value, 4700)
+  assert.equal(merged.records.find((r) => r.metric === 'steps')?.source, 'honor')
+  // Two different sources reporting a real overlapping *window* keeps one.
+  const windowA = { id: 'a', source: 'redmi', metric: 'steps', day: '2027-01-01', start: '2027-01-01T09:00:00', end: '2027-01-01T10:00:00', value: 800, unit: 'steps' }
+  const windowB = { id: 'b', source: 'honor', metric: 'steps', day: '2027-01-01', start: '2027-01-01T09:30:00', end: '2027-01-01T10:30:00', value: 830, unit: 'steps' }
+  const winMerge = mergeWearableRecords([windowA], [windowB])
+  assert.equal(winMerge.records.length, 1)
+  assert.equal(winMerge.records[0].source, 'honor')
+  // A missing metric is unavailable, never zero.
+  const partial = recordsFromHealthCapture('2027-01-01', { steps: 0 })
+  assert.equal(partial.length, 1, 'a reported zero is kept as a real zero')
+  assert.equal(partial[0].value, 0)
+  assert.equal(recordsFromHealthCapture('2027-01-01', {}).length, 0, 'a missing metric produces nothing at all')
+})

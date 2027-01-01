@@ -7,6 +7,8 @@ import { classify } from '../lib/intent.ts'
 import {
   answerQuestion,
   applyPlan,
+  confirmationIdFor,
+  planIdFor,
   parsePlan,
   resolvePlan,
   undoReceipts,
@@ -19,7 +21,10 @@ import { answer } from '../lib/assistant.ts'
 import { journalAnswer } from '../lib/journalAssistant.ts'
 import { localDate } from '../lib/dates.ts'
 
-type Pending = { text: string; plan: BloomPlan }
+// planId identifies the reviewed sentence; confirmationId is created the moment
+// the user first taps Save, so a double tap or a reload-and-tap carries the same
+// id and cannot write the same records twice.
+type Pending = { text: string; plan: BloomPlan; confirmationId?: string }
 const recordIntents = new Set(['add'])
 
 function eventLine(e: DraftEvent) {
@@ -76,9 +81,15 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
     return store.current.length ? store.current : await loadCatalogue().catch(() => [])
   }
 
-  const recordTranscript = (role: 'user' | 'bloom', body: string, parsed?: ParsedPlan, actions?: ActionReceipt[]) => {
+  const recordTranscript = (
+    role: 'user' | 'bloom',
+    body: string,
+    parsed?: ParsedPlan,
+    actions?: ActionReceipt[],
+    ids?: { planId?: string; confirmationId?: string },
+  ) => {
     if (sample) return
-    const entry: Transcript = { id: newId(), day: today, at: Date.now(), text: body, role, parsed, actions }
+    const entry: Transcript = { id: newId(), day: today, at: Date.now(), text: body, role, parsed, actions, ...ids }
     update((d) => {
       if (!d.life) return d
       return { ...d, life: { ...d.life, transcript: [...d.life.transcript.slice(-400), entry] } }
@@ -104,7 +115,7 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
         recordTranscript('bloom', question)
         setPending(null)
       } else {
-        setPending({ text: raw, plan })
+        setPending({ text: raw, plan: { ...plan, planId: plan.planId ?? planIdFor(raw, day) } })
       }
     } else {
       const contexts = { data, stamp: day, now }
@@ -123,20 +134,34 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
     void submit()
   }
 
+  const saving = useRef(false)
   async function confirm() {
-    if (!pending) return
-    const list = await foods()
-    const result = applyPlan(data, pending.plan, today, list, now)
-    update(() => result.data)
-    recordTranscript('user', pending.text, toParsed(pending.plan))
-    recordTranscript('bloom', result.message, undefined, result.receipts)
-    setReply(result.message)
-    setReceipts(result.receipts)
-    setPending(null)
-    if (result.receipts.length) toast(result.message, () => undo(result.receipts))
+    if (!pending || saving.current) return
+    saving.current = true
+    try {
+      const list = await foods()
+      // One confirmation per reviewed plan. The id is created once and kept on
+      // the pending plan, so a double tap or a retry after a reload re-uses it.
+      const confirmationId = pending.confirmationId ?? confirmationIdFor(pending.plan)
+      setPending({ ...pending, confirmationId })
+      const result = applyPlan(data, pending.plan, today, list, now, confirmationId)
+      update(() => result.data)
+      recordTranscript('user', pending.text, toParsed(pending.plan), undefined, { planId: pending.plan.planId })
+      // applyPlan already wrote the confirmation entry with its receipts into the
+      // journal; recording it again here would duplicate the transcript line.
+      setReply(result.message)
+      setReceipts(result.receipts)
+      setPending(null)
+      if (result.receipts.length) toast(result.message, () => undo(result.receipts))
+    } finally {
+      saving.current = false
+    }
   }
 
   function undo(rows: ActionReceipt[]) {
+    // Undo removes only the records these receipts created. A second identical
+    // entry saved in another confirmation carries a different target id and is
+    // left untouched.
     update((d) => undoReceipts(d, rows))
     setReceipts([])
     setReply('Undone. Those records were removed.')
@@ -250,15 +275,67 @@ export function BloomCapture({ compact = false, initialMode = 'capture' }: { com
                 <strong>{e.kind.replace('-', ' ')}</strong>
                 <span>{eventLine(e)}</span>
                 {e.day && <small>{e.day}</small>}
-                {e.time && (
-                  <input
-                    type="time"
-                    value={e.time}
-                    aria-label="Time"
-                    onChange={(ev) => editEvent(i, { time: ev.target.value })}
-                  />
+                {e.ambiguousTime && e.timeOptions?.length ? (
+                  <label className="portion-field">
+                    Start time
+                    <select
+                      defaultValue=""
+                      aria-label="Start time"
+                      onChange={(ev) => {
+                        const picked = e.timeOptions?.[Number(ev.target.value)]
+                        if (!picked) return
+                        editEvent(i, { time: picked, uncertain: false, ambiguousTime: false, timeOptions: undefined })
+                      }}
+                    >
+                      <option value="" disabled>
+                        Pick one…
+                      </option>
+                      {e.timeOptions.map((t, k) => (
+                        <option key={k} value={k}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  e.time && (
+                    <input
+                      type="time"
+                      value={e.time}
+                      aria-label="Time"
+                      onChange={(ev) => editEvent(i, { time: ev.target.value })}
+                    />
+                  )
                 )}
-                {e.kind === 'food' && e.uncertain && (
+                {e.kind === 'food' && e.uncertain && e.portionOptions?.length ? (
+                  <label className="portion-field">
+                    Choose the amount
+                    <select
+                      defaultValue=""
+                      aria-label="Portion"
+                      onChange={(ev) => {
+                        const chosen = e.portionOptions?.[Number(ev.target.value)]
+                        if (!chosen) return
+                        editEvent(i, {
+                          foodItems: [...(e.foodItems ?? []), chosen],
+                          uncertain: false,
+                          question: undefined,
+                          portionOptions: undefined,
+                        })
+                      }}
+                    >
+                      <option value="" disabled>
+                        Pick one…
+                      </option>
+                      {e.portionOptions.map((o, k) => (
+                        <option key={k} value={k}>
+                          {o.unit} · {o.grams} g
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {e.kind === 'food' && e.uncertain && !e.portionOptions?.length && (
                   <label className="grams-field">
                     Grams
                     <input

@@ -93,13 +93,20 @@ export function SleepPage({ panels }: { panels?: React.ReactNode }) {
                 </div>
                 <div>
                   <strong>{insights.bedAvg ? minutesToClock(insights.bedAvg) : '—'}</strong>
-                  <small>average bedtime</small>
+                  <small>{insights.bedAvg ? 'average bedtime' : 'no measured bedtime'}</small>
                 </div>
               </div>
               <p className={'hint small ' + (insights.enough ? 'good' : 'warn')}>
                 CDC guidance for adults is 7 or more hours a night. You are {insights.enough ? 'meeting' : 'below'} that on
                 average. This is guidance, not medical advice.
               </p>
+              {insights.untimedNights > 0 && (
+                <p className="hint small">
+                  {insights.untimedNights} night{insights.untimedNights > 1 ? 's' : ''} had a duration but no measured start
+                  and end. {insights.untimedNights > 1 ? 'They are' : 'It is'} counted in the average and left out of the
+                  bedtime and regularity figures, because no bedtime was reported.
+                </p>
+              )}
             </>
           )}
           <div className="bars" role="img" aria-label="Sleep hours per night for the last seven recorded nights">

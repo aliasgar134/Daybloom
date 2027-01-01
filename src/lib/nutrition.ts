@@ -87,13 +87,54 @@ export function naturalPortion(food: Food, unit: string): NaturalPortion | undef
   if (u === 'g' || u === 'gm' || u === 'grams') return { unit: 'g', grams: 1 }
   return undefined
 }
-export type ParsedFoodItem = { text: string; foodId?: string; foodName?: string; quantity: number; unit: string; grams: number; matched: boolean }
+export type ParsedFoodItem = {
+  text: string
+  foodId?: string
+  foodName?: string
+  quantity: number
+  unit: string
+  grams: number
+  matched: boolean
+  // True when the sentence named a dish without an amount; options holds the
+  // real portions to choose from.
+  ambiguous?: boolean
+  options?: NaturalPortion[]
+}
+// Words that name a dish or a category rather than one measured food. A bare
+// "dal" has no single portion a person means: this is a bowl, a katori or a cup
+// depending on the kitchen. The amount has to be picked before anything is
+// logged, and every option offered comes from the food's own USDA portions.
+export const ambiguousWords: Record<string, { label: string; unitAliases: string[] }> = {
+  dal: { label: 'dal', unitAliases: ['katori', 'bowl', 'cup', 'glass'] },
+  daal: { label: 'dal', unitAliases: ['katori', 'bowl', 'cup', 'glass'] },
+  dhal: { label: 'dal', unitAliases: ['katori', 'bowl', 'cup', 'glass'] },
+  sabzi: { label: 'sabzi', unitAliases: ['katori', 'bowl', 'cup'] },
+  sabji: { label: 'sabzi', unitAliases: ['katori', 'bowl', 'cup'] },
+  curry: { label: 'curry', unitAliases: ['katori', 'bowl', 'cup'] },
+  gravy: { label: 'gravy', unitAliases: ['katori', 'bowl', 'cup'] },
+  chawal: { label: 'rice', unitAliases: ['katori', 'bowl', 'cup', 'plate'] },
+  rice: { label: 'rice', unitAliases: ['katori', 'bowl', 'cup', 'plate'] },
+  roti: { label: 'roti', unitAliases: ['piece'] },
+  rotis: { label: 'roti', unitAliases: ['piece'] },
+}
+
+// Grams for the amounts a person actually uses for a home dish. These are
+// labeled starting points, not measurements, and the review screen shows the
+// grams for each one before anything is saved.
+export const homePieces: { unit: string; label: string; grams: number; match: string[] }[] = [
+  { unit: 'katori', label: '1 katori', grams: 160, match: ['katori', 'katoris'] },
+  { unit: 'bowl', label: '1 bowl', grams: 200, match: ['bowl', 'bowls'] },
+  { unit: 'cup', label: '1 cup', grams: 198, match: ['cup', 'cups'] },
+  { unit: 'plate', label: '1 plate', grams: 300, match: ['plate', 'plates'] },
+  { unit: 'piece', label: '1 piece', grams: 68, match: ['piece', 'pieces', 'roti', 'rotis'] },
+]
+
 // Turn "2 rotis and dal" into items. The returned grams are deterministic:
-// recognised pieces use their portion weight, everything else needs a grams
-// question and is marked unmatched so Bloom can ask before logging.
+// a known portion uses the USDA weight, a home dish with no stated amount comes
+// back unmatched with options to choose from, and nothing is guessed.
 export function parseFoodItems(phrase: string, catalogue: Food[]): ParsedFoodItem[] {
   const parts = phrase
-    .split(/\s*(?:,| and | plus | with |\+|&)\s*/i)
+    .split(/\s*(?:,| and | plus | with | \+|&)\s*/i)
     .map((p) => p.trim())
     .filter(Boolean)
   const items: ParsedFoodItem[] = []
@@ -121,6 +162,26 @@ export function parseFoodItems(phrase: string, catalogue: Food[]): ParsedFoodIte
       items.push({ text: part, quantity, unit: unit || 'g', grams: 0, matched: false })
       continue
     }
+    // A dish word with no amount in the sentence is ambiguous. Offer every
+    // real portion the food has and let the user pick one.
+    const bareWord = query.split(' ').find((w) => ambiguousWords[w])
+    const hasUnit = Boolean(unit) || katoriWords.some((k) => norm(part).includes(k))
+    const isBareDish = Boolean(bareWord) && !hasUnit && !m
+    if (isBareDish) {
+      const options = portionOptions(food)
+      items.push({
+        text: part,
+        foodId: food.code,
+        foodName: food.name,
+        quantity: 1,
+        unit: ambiguousWords[bareWord!].label,
+        grams: 0,
+        matched: false,
+        ambiguous: true,
+        options,
+      })
+      continue
+    }
     let grams = 0
     const portion = naturalPortion(food, unit)
     if (portion && portion.grams > 0) grams = portion.grams * quantity
@@ -138,6 +199,28 @@ export function parseFoodItems(phrase: string, catalogue: Food[]): ParsedFoodIte
     })
   }
   return items
+}
+
+// Portion choices for one food, taken from its own USDA portions plus the
+// common home measures. Grams are shown with each option so the choice is a
+// real number from the food library, not a hidden default.
+export function portionOptions(food: Food): NaturalPortion[] {
+  const list: NaturalPortion[] = []
+  // The food's own USDA portions come first: these are published weights.
+  for (const [label, grams] of food.portions) {
+    if (!Number.isFinite(grams) || grams <= 0) continue
+    list.push({ unit: label, grams, portion: 1 })
+  }
+  // Home measures that apply to this dish. These are labeled as estimates in
+  // the review screen because a katori or a bowl varies by kitchen.
+  for (const piece of indianPieces) {
+    if (piece.food !== food.code || !Number.isFinite(piece.grams) || piece.grams <= 0) continue
+    const unit = piece.label.replace(/^1\s+/, '')
+    if (list.some((p) => p.unit.toLowerCase() === unit.toLowerCase())) continue
+    list.push({ unit, grams: piece.grams, portion: 1 })
+  }
+  if (!list.length) list.push({ unit: '100 g', grams: 100 })
+  return list.slice(0, 6)
 }
 
 // Water goal from body weight (ml/kg) is a common general guideline. It is

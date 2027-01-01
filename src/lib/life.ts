@@ -90,8 +90,10 @@ export type SleepStages = { deep: number; light: number; rem: number; awake: num
 export type SleepRecord = {
   id: string
   day: string
-  start: string
-  end: string
+  // Both timestamps or neither. A watch that only reports duration leaves these
+  // undefined; nothing invents a bedtime or a wake time for it.
+  start?: string
+  end?: string
   minutes: number
   source: 'manual' | 'watch' | 'device' | 'sample'
   quality?: number
@@ -241,6 +243,17 @@ export type ActionReceipt = {
   day?: string
   appliedAt: number
   undone?: boolean
+  // The confirmation that produced this record. Two saves of the same sentence
+  // are two different confirmations and both are allowed to exist.
+  planId?: string
+  confirmationId?: string
+  // The record this receipt created, so undo removes exactly that one record
+  // and nothing that merely looks like it.
+  target?: string
+  // JSON snapshot of the values that existed before this receipt changed them,
+  // so undoing a check-in or a habit tick restores the earlier value instead of
+  // just deleting. Kept small and validated as a plain string.
+  before?: string
 }
 export type ParsedPlan = {
   summary: string
@@ -255,6 +268,10 @@ export type Transcript = {
   at: number
   text: string
   role: 'user' | 'bloom'
+  // The reviewed plan this entry belongs to and the confirmation that saved it.
+  // Both are stable across a reload, so a replay can be recognised.
+  planId?: string
+  confirmationId?: string
   parsed?: ParsedPlan
   actions?: ActionReceipt[]
 }
@@ -436,8 +453,11 @@ export const validSleep = (s: unknown): s is SleepRecord =>
   str(s.id, 100) &&
   !!s.id &&
   day(s.day) &&
-  iso(s.start) &&
-  iso(s.end) &&
+  // Either both timestamps are present and valid, or neither is. One without
+  // the other is rejected so no reader can fall back to an invented time.
+  (s.start === undefined || iso(s.start)) &&
+  (s.end === undefined || iso(s.end)) &&
+  ((s.start === undefined) === (s.end === undefined)) &&
   int(s.minutes, 0, 1440) &&
   ['manual', 'watch', 'device', 'sample'].includes(s.source as string) &&
   (s.quality === undefined || int(s.quality, 1, 5)) &&
@@ -681,7 +701,11 @@ export const validReceipt = (r: unknown): r is ActionReceipt =>
   str(r.label, 200) &&
   (r.day === undefined || day(r.day)) &&
   int(r.appliedAt) &&
-  (r.undone === undefined || typeof r.undone === 'boolean')
+  (r.undone === undefined || typeof r.undone === 'boolean') &&
+  (r.planId === undefined || (str(r.planId, 80) && !!r.planId)) &&
+  (r.confirmationId === undefined || (str(r.confirmationId, 80) && !!r.confirmationId)) &&
+  (r.target === undefined || (str(r.target, 120) && !!r.target)) &&
+  (r.before === undefined || str(r.before, 4000))
 export const validParsed = (p: unknown): p is ParsedPlan =>
   plain(p) &&
   str(p.summary, 1000) &&
@@ -713,6 +737,8 @@ export const validTranscript = (t: unknown): t is Transcript =>
   str(t.text, 20000) &&
   (t.role === 'user' || t.role === 'bloom') &&
   (t.parsed === undefined || validParsed(t.parsed)) &&
+  (t.planId === undefined || (str(t.planId, 80) && !!t.planId)) &&
+  (t.confirmationId === undefined || (str(t.confirmationId, 80) && !!t.confirmationId)) &&
   (t.actions === undefined || (Array.isArray(t.actions) && t.actions.every(validReceipt)))
 
 export const validSettings = (s: unknown): s is LifeSettings =>

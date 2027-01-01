@@ -334,8 +334,10 @@ export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
           </div>
         )}
         <p className="hint small">
-          Duplicate windows from two devices are merged by source priority so steps are not counted twice. Watch
-          estimates are not clinical measurements.
+          Duplicate windows from two devices are merged by source priority so steps are not counted twice. A day total
+          is kept as the day you read it and is never merged into another source&rsquo;s window. Watch estimates are not
+          clinical measurements. A value with no time window was reported as a day total only; no time of day is
+          assumed for it.
         </p>
       </section>
 

@@ -1517,3 +1517,19 @@ html.reduce-motion .skeleton {
   animation: none !important;
   transition: none !important;
 }
+
+.portion-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.portion-field select {
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  background: var(--paper);
+  font-size: 0.85rem;
+}

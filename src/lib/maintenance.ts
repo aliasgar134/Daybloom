@@ -143,14 +143,38 @@ export const sleepGuidance = { min: 7, max: 9, source: 'CDC: 7 or more hours a n
 export function sleepMinutes(record: SleepRecord) {
   return record.minutes
 }
+// A record is "timed" only when both ends of the night are known. Duration-only
+// data from a watch stays timed: false and is never given a made-up bedtime.
+export function timedSleep(record: SleepRecord): record is SleepRecord & { start: string; end: string } {
+  return Boolean(record.start && record.end)
+}
 export function nightOf(record: SleepRecord) {
-  // A night belongs to the day you wake up.
-  return record.end.slice(0, 10)
+  // A night belongs to the day you wake up. Without a wake time the record falls
+  // back to the day it was logged for, which is what the user picked.
+  return record.end ? record.end.slice(0, 10) : record.day
+}
+// Minutes of the night as a clock position, where an evening bedtime is
+// expressed past midnight (23:00 -> 1380) so averages wrap correctly.
+export function clockPosition(record: SleepRecord): number | undefined {
+  if (!record.start) return undefined
+  const m = record.start.match(/T(\d{2}):(\d{2})/)
+  if (!m) return undefined
+  const minutes = Number(m[1]) * 60 + Number(m[2])
+  return minutes < 12 * 60 ? minutes + 24 * 60 : minutes
 }
 export function sleepInsights(sleep: Record<string, SleepRecord[]>) {
+  // Sort by the wake-time day, then by start time when it is known. A
+  // duration-only record sorts into its own night instead of to the top of the
+  // list because its start time is missing.
   const all = Object.values(sleep)
     .flat()
-    .sort((a, b) => (a.start < b.start ? -1 : 1))
+    .sort((a, b) => {
+      const nightA = nightOf(a)
+      const nightB = nightOf(b)
+      if (nightA !== nightB) return nightA < nightB ? -1 : 1
+      if (a.start && b.start) return a.start < b.start ? -1 : a.start > b.start ? 1 : 0
+      return (a.start ? -1 : 0) - (b.start ? -1 : 0)
+    })
   const recent = all.slice(-14)
   const nights = recent.reduce((list, r) => {
     const key = nightOf(r)
@@ -159,11 +183,11 @@ export function sleepInsights(sleep: Record<string, SleepRecord[]>) {
       : [...list, { day: key, minutes: r.minutes }]
   }, [] as { day: string; minutes: number }[])
   const avg = nights.length ? nights.reduce((a, b) => a + b.minutes, 0) / nights.length : undefined
-  const bedtimes = recent.map((r) => {
-    const d = new Date(r.start)
-    const minutes = d.getHours() * 60 + d.getMinutes()
-    return minutes < 12 * 60 ? minutes + 24 * 60 : minutes
-  })
+  // Only nights that carry real timestamps feed the bedtime statistics. A
+  // duration-only night is counted above but contributes no bedtime: it has no
+  // bedtime to contribute, and inventing one would make the average fiction.
+  const timed = recent.filter(timedSleep)
+  const bedtimes = timed.map(clockPosition).filter((m): m is number => m !== undefined)
   const bedAvg = bedtimes.length ? bedtimes.reduce((a, b) => a + b, 0) / bedtimes.length : undefined
   const spread = bedtimes.length > 1 ? Math.max(...bedtimes) - Math.min(...bedtimes) : undefined
   const consistency = spread === undefined ? undefined : Math.max(0, 1 - spread / 180)
@@ -185,6 +209,8 @@ export function sleepInsights(sleep: Record<string, SleepRecord[]>) {
     bedAvg,
     spread,
     consistency,
+    timedNights: timed.length,
+    untimedNights: recent.length - timed.length,
     stages: stageTotals.count
       ? {
           deep: stageTotals.deep / stageTotals.count,
@@ -230,19 +256,23 @@ const metricPriority: Record<string, string[]> = {
 }
 const overlaps = (a: WearableRecord, b: WearableRecord) => {
   if (a.day !== b.day || a.metric !== b.metric) return false
+  // The same record read twice is the same id and nothing else.
   if (a.id === b.id) return true
-  if (a.start === b.start) return true
-  const aEnd = a.end ? +new Date(a.end) : null
-  const bEnd = b.end ? +new Date(b.end) : null
+  // A day-total record is one value for one day; a second day total for the same
+  // day and metric replaces it, whatever window either one claims.
+  if (!a.end && !b.end) return true
+  if (!a.end || !b.end) return false
+  const aEnd = +new Date(a.end)
+  const bEnd = +new Date(b.end)
   const aStart = +new Date(a.start)
   const bStart = +new Date(b.start)
-  if (aEnd === null || bEnd === null) return false
+  if (![aEnd, bEnd, aStart, bStart].every(Number.isFinite)) return false
   return aStart < bEnd && bStart < aEnd
 }
 // Two devices can count the same walk. Keep the higher-priority device for
 // a given metric and window so steps are never double counted.
 export function mergeWearableRecords(existing: WearableRecord[], incoming: WearableRecord[]) {
-  let list = existing.slice()
+  const list = existing.slice()
   let skipped = 0
   for (const rec of incoming) {
     const clashIndex = list.findIndex((r) => overlaps(r, rec))
@@ -251,12 +281,18 @@ export function mergeWearableRecords(existing: WearableRecord[], incoming: Weara
       continue
     }
     const current = list[clashIndex]
+    if (current.id === rec.id) {
+      // The same record again: replace it in place, never add a second copy.
+      list[clashIndex] = rec
+      skipped++
+      continue
+    }
     const order = metricPriority[rec.metric] || metricPriority['steps']
     const a = order.indexOf(current.source)
     const b = order.indexOf(rec.source)
     if (b !== -1 && (a === -1 || b < a)) {
-      // Prefer the dedicated watch over a generic source only when the values
-      // measure the same thing; a device sleep record wins over a watch stage guess.
+      // A higher-priority source (a dedicated watch over a generic exporter)
+      // replaces the overlapping reading instead of adding to it.
       list[clashIndex] = rec
       skipped++
     } else skipped++
@@ -267,7 +303,14 @@ export function wearableDaily(records: WearableRecord[], metric: string, day: st
   const found = records.filter((r) => r.metric === metric && r.day === day)
   if (!found.length) return undefined
   const total = found.reduce((a, r) => a + r.value, 0)
-  return { value: total, unit: found[0].unit, sources: [...new Set(found.map((f) => f.source))], count: found.length }
+  return {
+    value: total,
+    unit: found[0].unit,
+    sources: [...new Set(found.map((f) => f.source))],
+    count: found.length,
+    // True when at least one contributing record had no real time window.
+    untimed: found.some((r) => !r.end),
+  }
 }
 export function wearableTrend(records: WearableRecord[], metric: string, days: string[]) {
   return days.map((d) => ({ day: d, ...(wearableDaily(records, metric, d) || { value: undefined }) }))
@@ -317,26 +360,53 @@ export type HealthCaptureResult = {
   sleepStages?: { deep: number; light: number; rem: number; awake: number }
   error?: string
 }
+// ISO local timestamp without a zone suffix; the shape the Android bridge sends.
+const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/
+
 // Turn one Health Connect reply for a day into sourced records. Anything the
 // platform did not supply stays absent rather than becoming a zero.
 export function recordsFromHealthCapture(day: string, data: HealthCaptureResult, source = 'health-connect'): WearableRecord[] {
-  const at = `${day}T00:00:00`
-  const add = (metric: string, value: number | undefined, unit: string, end?: string) => {
-    if (value === undefined || !Number.isFinite(value) || value < 0) return
-    records.push({ id: `${source}:${day}:${metric}`, source, metric, day, start: at, end, value, unit, device: 'Health Connect' })
-  }
   const records: WearableRecord[] = []
-  add('steps', data.steps, 'steps', `${day}T23:59:00`)
-  add('distance', data.distance, 'm', `${day}T23:59:00`)
-  add('active-calories', data.activeCalories, 'kcal', `${day}T23:59:00`)
-  add('total-calories', data.totalCalories, 'kcal', `${day}T23:59:00`)
+  const add = (metric: string, value: number | undefined, unit: string) => {
+    if (value === undefined || !Number.isFinite(value) || value < 0) return
+    records.push({
+      id: `${source}:${day}:${metric}`,
+      source,
+      metric,
+      day,
+      start: `${day}T00:00:00`,
+      // Day totals carry the day they total and nothing more: the end is left
+      // out so no reader can treat 23:59 as a measurement time or merge a total
+      // into an overlapping window.
+      value,
+      unit,
+      device: 'Health Connect',
+    })
+  }
+  add('steps', data.steps, 'steps')
+  add('distance', data.distance, 'm')
+  add('active-calories', data.activeCalories, 'kcal')
+  add('total-calories', data.totalCalories, 'kcal')
   add('heart-rate', data.heartRate, 'bpm')
   add('resting-heart-rate', data.restingHeartRate, 'bpm')
   add('hrv', data.hrv, 'ms')
   add('spo2', data.oxygen, 'percent')
-  add('movement', data.exerciseMinutes, 'min', `${day}T23:59:00`)
+  add('movement', data.exerciseMinutes, 'min')
   if (data.sleep !== undefined && data.sleep > 0) {
-    add('sleep', data.sleep, 'min', data.sleepEnd ?? `${day}T23:59:00`)
+    // A sleep total without measured timestamps stays duration-only: no start
+    // and no end are invented for it.
+    const timed = STAMP.test(data.sleepStart ?? '') && STAMP.test(data.sleepEnd ?? '') && data.sleepStart! <= data.sleepEnd!
+    records.push({
+      id: `${source}:${day}:sleep`,
+      source,
+      metric: 'sleep',
+      day,
+      start: timed ? data.sleepStart!.slice(0, 19) : `${day}T00:00:00`,
+      ...(timed ? { end: data.sleepEnd!.slice(0, 19) } : {}),
+      value: data.sleep,
+      unit: 'min',
+      device: 'Health Connect',
+    })
     if (data.sleepStages) {
       const stages = data.sleepStages
       const total = stages.deep + stages.light + stages.rem + stages.awake
@@ -346,8 +416,8 @@ export function recordsFromHealthCapture(day: string, data: HealthCaptureResult,
           source,
           metric: 'sleep-stages',
           day,
-          start: data.sleepStart ?? at,
-          end: data.sleepEnd ?? `${day}T23:59:00`,
+          start: timed ? data.sleepStart!.slice(0, 19) : `${day}T00:00:00`,
+          ...(timed ? { end: data.sleepEnd!.slice(0, 19) } : {}),
           value: stages.deep,
           unit: 'min',
           device: 'Health Connect',
@@ -356,18 +426,31 @@ export function recordsFromHealthCapture(day: string, data: HealthCaptureResult,
   }
   return records
 }
+// One Health Connect sleep reply becomes at most one sleep record. When the
+// watch reported a duration and the measured start and end are both present and
+// ordered, they are kept. When they are missing or unusable the record keeps
+// only the duration — never 00:00–07:00 or any other invented window.
 export function sleepRecordFromCapture(day: string, data: HealthCaptureResult): SleepRecord | undefined {
   if (!data.sleep || data.sleep <= 0) return undefined
-  const start = data.sleepStart ? data.sleepStart.slice(0, 19) : `${day}T00:00:00`
-  const end = data.sleepEnd ? data.sleepEnd.slice(0, 19) : `${day}T07:00:00`
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(end)) return undefined
+  const rawStart = data.sleepStart ?? ''
+  const rawEnd = data.sleepEnd ?? ''
+  const measured =
+    STAMP.test(rawStart) &&
+    STAMP.test(rawEnd) &&
+    rawStart.slice(0, 10) <= rawEnd.slice(0, 10) &&
+    rawStart <= rawEnd
+  const start = measured ? rawStart.slice(0, 19) : undefined
+  const end = measured ? rawEnd.slice(0, 19) : undefined
+  const minutes = Math.min(1440, Math.round(data.sleep))
   return {
     id: `device:${day}:sleep`,
     day,
-    start,
-    end,
-    minutes: Math.min(1440, Math.round(data.sleep)),
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    minutes,
     source: 'device',
-    stages: data.sleepStages,
+    // Stages are only kept when the measured window they came from is known;
+    // stage minutes without a window would imply a bedtime we do not have.
+    ...(measured && data.sleepStages ? { stages: data.sleepStages } : {}),
   }
 }

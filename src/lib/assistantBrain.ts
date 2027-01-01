@@ -2,7 +2,7 @@
 // validated, reviewable plan. Deterministic code applies the plan, records a
 // receipt and can undo it. A language model never mutates records directly.
 import { dateOf, offset, localDate, minsOf } from './dates.ts'
-import { makeTask, type Category, type Data } from './model.ts'
+import { makeTask, newId, type Category, type Data } from './model.ts'
 import { logFood, mealNow, type Food, type Meal, type MealEntry } from './food.ts'
 import { spendKinds, type MoneyEntry, type SpendKind } from './money.ts'
 import { logHabit } from './growth.ts'
@@ -51,6 +51,14 @@ export type DraftEvent = {
   trigger?: string
   uncertain?: boolean
   question?: string
+  // A portion or a time that the sentence did not make clear. The event is only
+  // saved after the user picks a real one; no default is assumed.
+  portionOptions?: FoodItem[]
+  timeCandidate?: string
+  // The plan this event belongs to, stamped by resolvePlan.
+  planId?: string
+  ambiguousTime?: boolean
+  timeOptions?: string[]
 }
 
 export type BloomPlan = {
@@ -58,6 +66,9 @@ export type BloomPlan = {
   events: DraftEvent[]
   questions: string[]
   conflicts: string[]
+  // Stable id of this reviewed plan, derived from the sentence and the day.
+  // Re-parsing the same sentence gives the same id; editing it gives a new one.
+  planId?: string
   confidence: 'high' | 'medium' | 'low'
 }
 
@@ -170,7 +181,7 @@ export function parsePlan(input: string, today: string): BloomPlan {
   const questions: string[] = []
   const conflicts: string[] = []
   if (!original)
-    return { summary: 'Nothing was said yet.', events, questions, conflicts, confidence: 'low' }
+    return { summary: 'Nothing was said yet.', events, questions, conflicts, confidence: 'low', planId: planIdFor(input, today) }
   const lower = original.toLowerCase()
   const dayMatch = original.match(
     /\b(?:on\s+)?(the day after tomorrow|day after tomorrow|tomorrow|today|tonight|yesterday|next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i,
@@ -186,6 +197,11 @@ export function parsePlan(input: string, today: string): BloomPlan {
     if (time) events.push({ kind: 'checkin', label: `Woke up at ${time}`, day: globalDay, slot: 'morning', time })
   }
 
+  // A day token stays in force for the rest of that sentence: "tomorrow I want
+  // to study and work on the website" puts both tasks tomorrow. clauseSplit
+  // strips conjunctions, so carry the last explicit day token forward within
+  // the same original message.
+  let carriedDay: string | undefined
   for (const rawClause of clauseSplit(original)) {
     const clause = rawClause.replace(/^(?:i|then|also)\s+/i, '').trim()
     if (!clause) continue
@@ -195,7 +211,8 @@ export function parsePlan(input: string, today: string): BloomPlan {
     )
     // A day token inside a clause is relative to today, never to the
     // message-level day (otherwise "tomorrow" would move twice).
-    const day = dayInClause ? parseDayToken(dayInClause[1], today) : globalDay
+    const day = dayInClause ? parseDayToken(dayInClause[1], today) : (carriedDay ?? globalDay)
+    if (dayInClause) carriedDay = day
 
     // 1. Urge / setback
     if (/\b(urges?|cravings?|cravings?|tempted|temptation|relapsed?|slipped)\b/.test(c)) {
@@ -214,10 +231,30 @@ export function parsePlan(input: string, today: string): BloomPlan {
     }
 
     // Habit completion ("I walked for 30 minutes", "finished my reading habit")
-    const habitDone = c.match(/\b(?:did|completed|finished|done with|ticked|checked off|practi[sc]ed|walked|ran|meditated|stretched)\b\s*(.*)/)
+    const habitDone = /^(?:i\s+)?(?:did|completed|finished|done with|ticked|checked off|practi[sc]ed|walked|ran|meditated|stretched)\b/.test(c)
+      ? c.match(/\b(?:did|completed|finished|done with|ticked|checked off|practi[sc]ed|walked|ran|meditated|stretched)\b\s*(.*)/)
+      : null
     if (habitDone && !isFuture && !/\b(ate|spent|paid|bought|studied|slept|woke)\b/.test(c)) {
-      const title = (habitDone[1] || clause).replace(/\bfor \d+\s*(minutes?|mins?|m|hours?|h|hrs?)\b/i, '').trim()
-      events.push({ kind: 'habit-done', label: clause, day, title: title || clause, minutes: parseDurationMinutes(clause) })
+      // "walked for 30 minutes and feel great": the feeling is its own clause.
+      // Split the mood tail off so it is not read as part of the habit name.
+      const tail = clause.split(/\b(?:and|but)\s+(?=(?:i\s+)?(?:feel|felt|am|was|mood|had)\b)/i)
+      const action = tail[0]
+      if (tail.length > 1) {
+        const rest = tail.slice(1).join(' ')
+        const mood = rest.match(/\b(?:feel|felt|feeling|am|was)\s+(great|good|okay|ok|fine|low|rough|bad|happy|sad|tired|stressed|anxious)\b/i)
+        if (mood) {
+          const value =
+            { great: 5, happy: 5, good: 4, okay: 3, ok: 3, fine: 3, low: 2, bad: 2, sad: 2, rough: 1, stressed: 2, tired: 2, anxious: 2 }[
+              mood[1].toLowerCase()
+            ] ?? 3
+          events.push({ kind: 'checkin', label: `Mood: ${mood[1].toLowerCase()}`, day, slot: 'morning', mood: value })
+        }
+      }
+      const title = ((action.match(/\b(?:did|completed|finished|done with|ticked|checked off|practi[sc]ed|walked|ran|meditated|stretched)\b\s*(.*)/)?.[1]) || action)
+        .replace(/\bfor \d+\s*(minutes?|mins?|m|hours?|h|hrs?)\b/i, '')
+        .trim()
+      const actionName = title || action
+      events.push({ kind: 'habit-done', label: actionName, day, title: actionName, minutes: parseDurationMinutes(clause) })
       continue
     }
 
@@ -311,6 +348,11 @@ export function parsePlan(input: string, today: string): BloomPlan {
     if (planMatch || taskVerb) {
       let body = planMatch ? planMatch[1] : c
       const time = parseClock(body) ?? parseClock(clause, 'loose')
+      // "study at 10" is a whole hour with no am/pm, so it could be 10:00 or
+      // 22:00. Both are offered in review; neither is assumed.
+      const bareHour = clause.match(/\bat\s+(1[0-2]|[1-9])(?::00)?\s*(?:\b(?!am|pm))(?![\d:])/i)
+      const explicit = /\b(?:\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm))\b/i.test(clause)
+      const ambiguousTime = Boolean(time && bareHour && !explicit && /\b(1[0-2]|[1-9])\b/.test(bareHour[1] ?? ''))
       const duration = parseDurationMinutes(clause) ?? 30
       body = body
         .replace(/\bat\s+\d{1,2}(?::[0-5]\d)?\s*(am|pm)?\b/i, '')
@@ -320,6 +362,7 @@ export function parsePlan(input: string, today: string): BloomPlan {
         .trim()
       body = body.charAt(0).toUpperCase() + body.slice(1)
       if (body.length > 2) {
+        const hh = time ? Number(time.slice(0, 2)) : -1
         events.push({
           kind: 'task',
           label: `${body}${time ? ' at ' + time : ''}${day !== today ? ' on ' + day : ''}`,
@@ -328,6 +371,12 @@ export function parsePlan(input: string, today: string): BloomPlan {
           duration,
           title: body,
           category: classifyCategory(body),
+          ...(ambiguousTime && hh >= 1 && hh <= 12
+            ? {
+                ambiguousTime: true,
+                timeOptions: [String(hh).padStart(2, '0') + ':00', String((hh % 12) + 12).padStart(2, '0') + ':00'],
+              }
+            : {}),
         })
       }
       continue
@@ -373,7 +422,17 @@ export function parsePlan(input: string, today: string): BloomPlan {
     : 'Nothing to save yet.'
   if (!events.length && !questions.length)
     questions.push('I could not find a record in that. Try a verb like “ate”, “spent”, “studied” or “woke up”.')
-  return { summary, events, questions, conflicts, confidence: events.length === 0 ? 'low' : questions.length ? 'medium' : 'high' }
+  return { summary, events, questions, conflicts, confidence: events.length === 0 ? 'low' : questions.length ? 'medium' : 'high', planId: planIdFor(input, today) }
+}
+
+// A plan id identifies one reviewed reading of one sentence on one day. It is
+// derived from the text, so a reload that re-parses the same sentence produces
+// the same id, while an edited plan produces a different one.
+export function planIdFor(text: string, day: string) {
+  // Normalise number words the same way parsePlan does, so the id does not
+  // depend on whether the user typed "two" or "2" after a reload.
+  const clean = normalizeNumbers(text.trim()).toLowerCase().replace(/\s+/g, ' ')
+  return 'p' + stableId(day + '|' + clean)
 }
 
 export function classifyCategory(text: string): Category {
@@ -410,8 +469,9 @@ export function resolvePlan(plan: BloomPlan, catalog: Food[], data?: Data): Bloo
     if (event.kind === 'food' && event.foodName) {
       const items = parseFoodItems(event.foodName, catalog)
       const matched = items.filter((i) => i.matched && i.grams > 0)
-      const unmatched = items.filter((i) => !i.matched || i.grams <= 0)
-      if (matched.length && !unmatched.length) {
+      const ambiguous = items.filter((i) => i.ambiguous && i.options?.length)
+      const unmatched = items.filter((i) => !i.matched && !i.ambiguous)
+      if (matched.length && !unmatched.length && !ambiguous.length) {
         event.foodItems = matched.map((m) => ({
           foodId: m.foodId!,
           foodName: m.foodName!,
@@ -421,6 +481,8 @@ export function resolvePlan(plan: BloomPlan, catalog: Food[], data?: Data): Bloo
         }))
         event.label = matched.map((m) => `${m.quantity} × ${m.unit} ${m.foodName}`).join(', ')
         delete event.uncertain
+        delete event.portionOptions
+        delete event.question
       } else {
         if (matched.length) {
           event.foodItems = matched.map((m) => ({
@@ -432,17 +494,44 @@ export function resolvePlan(plan: BloomPlan, catalog: Food[], data?: Data): Bloo
           }))
         }
         event.uncertain = true
-        event.question = 'grams'
-        for (const u of unmatched.slice(0, 2)) {
-          const q = `How much ${u.text} did you have?`
-          if (!questions.includes(q)) questions.push(q)
+        if (ambiguous.length) {
+          // A dish with no stated amount: the user picks a real portion from the
+          // food's own options. Nothing is logged until they do.
+          event.question = 'portion'
+          event.portionOptions = ambiguous.slice(0, 2).flatMap((a) =>
+            (a.options ?? []).map((o) => ({
+              foodId: a.foodId!,
+              foodName: a.foodName!,
+              grams: Math.round(o.grams * a.quantity),
+              quantity: a.quantity,
+              unit: o.unit,
+            })),
+          )
+          for (const a of ambiguous.slice(0, 2)) {
+            const q = `How much ${a.text} did you have?`
+            if (!questions.includes(q)) questions.push(q)
+          }
+        } else {
+          event.question = 'grams'
+          for (const u of unmatched.slice(0, 2)) {
+            const q = `How much ${u.text} did you have?`
+            if (!questions.includes(q)) questions.push(q)
+          }
         }
-        if (!unmatched.length) {
+        if (!unmatched.length && !ambiguous.length) {
           const q = `About how many grams was that?`
           if (!questions.includes(q)) questions.push(q)
         }
         event.label = event.foodName
       }
+    }
+    if (event.ambiguousTime && event.timeOptions?.length) {
+      event.uncertain = true
+      event.question = 'time'
+      const base = (event.time ?? '').slice(0, 5)
+      const other = event.timeOptions.find((t) => t !== base) ?? event.timeOptions[0]
+      const q = `Did “${event.title ?? event.label}” start at ${base} or ${other}?`
+      if (!questions.includes(q)) questions.push(q)
     }
     if (event.kind === 'habit-done' && data) {
       const needle = (event.title ?? '').toLowerCase()
@@ -476,7 +565,14 @@ export function resolvePlan(plan: BloomPlan, catalog: Food[], data?: Data): Bloo
       }
     }
   }
-  return { ...plan, events, questions, conflicts, confidence: questions.length ? 'medium' : plan.confidence }
+  return {
+    ...plan,
+    events,
+    questions,
+    conflicts,
+    confidence: questions.length ? 'medium' : plan.confidence,
+    planId: plan.planId ?? planIdFor(plan.summary, ''),
+  }
 }
 
 // A stable id for one record, derived only from its content and day. Saying
@@ -493,42 +589,80 @@ export function stableId(key: string) {
   return 'r' + h1.toString(36) + h2.toString(36)
 }
 
-export type ApplyResult = { data: Data; receipts: ActionReceipt[]; message: string; skipped: number }
+export type ApplyResult = { data: Data; receipts: ActionReceipt[]; message: string; skipped: number; confirmationId: string }
 
-// Apply a confirmed plan. Every event produces one receipt, and a receipt id
-// that already exists (not undone) stops a duplicate from being written.
-export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Food[], now = new Date()): ApplyResult {
+// A confirmation is one save of one reviewed plan. The id is random and is
+// generated once, before the records are written, so a double tap or a replay
+// after a reload carries the same id and is recognised instead of saving twice.
+// Two separate confirmations of the same sentence carry different ids, which is
+// how two identical meals or two identical ₹50 expenses on one day both get in.
+export function confirmationIdFor(plan: BloomPlan) {
+  const random = newId().slice(0, 12)
+  return 'c' + stableId((plan.planId ?? '') + '|' + random + '|' + Date.now())
+}
+
+// Replaying the same confirmation is a no-op. Recognising it only looks at the
+// receipts already stored in the journal, which survive a reload, so this works
+// across sessions without any in-memory state.
+export function findConfirmation(data: Data, confirmationId: string): ActionReceipt[] | undefined {
+  const found: ActionReceipt[] = []
+  for (const entry of data.life?.transcript ?? []) {
+    if (entry.confirmationId !== confirmationId) continue
+    for (const action of entry.actions ?? []) if (!action.undone) found.push(action)
+  }
+  return found.length ? found : undefined
+}
+
+// Apply a confirmed plan. Every event produces one receipt. Records use random
+// ids within the confirmation, so they never collide with an earlier record;
+// the confirmation id is what stops a replay from writing them again.
+export function applyPlan(
+  input: Data,
+  plan: BloomPlan,
+  day: string,
+  catalog: Food[],
+  now = new Date(),
+  confirmationId = confirmationIdFor(plan),
+): ApplyResult {
+  const already = findConfirmation(input, confirmationId)
+  if (already) {
+    return {
+      data: input,
+      receipts: already,
+      message: 'This was already saved. Nothing was added twice.',
+      skipped: plan.events.length,
+      confirmationId,
+    }
+  }
   const data: Data = { ...input, life: input.life }
   let life: LifeData = data.life ?? ({} as LifeData)
   const receipts: ActionReceipt[] = []
   let skipped = 0
   const stamp = Date.now()
-  const existingIds = new Set((data.life?.transcript ?? []).flatMap((t) => (t.actions ?? []).map((a) => a.id)))
-  const addReceipt = (receipt: ActionReceipt) => {
-    if (existingIds.has(receipt.id)) {
-      skipped++
-      return false
+  // What existed before this batch, captured the first time a day is touched,
+  // so undo can put the previous check-in or habit value back.
+  const healthBefore = new Map<string, unknown>()
+  const habitBefore = new Map<string, unknown>()
+  const snapshot = (day: string, habitId?: string) => {
+    if (!healthBefore.has(day)) healthBefore.set(day, input.health[day] ? { ...input.health[day] } : null)
+    if (habitId && !habitBefore.has(habitId + '|' + day)) {
+      const habit = input.growth.habits.find((h) => h.id === habitId)
+      habitBefore.set(habitId + '|' + day, habit?.entries[day] ? { ...habit.entries[day] } : null)
     }
-    existingIds.add(receipt.id)
-    receipts.push(receipt)
-    return true
+    const patch: { health?: unknown; habit?: { id: string; entry: unknown } } = {}
+    patch.health = healthBefore.get(day)
+    if (habitId) patch.habit = { id: habitId, entry: habitBefore.get(habitId + '|' + day) }
+    return JSON.stringify(patch).slice(0, 4000)
   }
+
   for (const event of plan.events) {
+    // Anything the sentence left ambiguous stays out until the user resolves it.
     if (event.uncertain) {
       skipped++
       continue
     }
     const eventDay = event.day ?? day
-    const base = {
-      id: stableId(
-        [event.kind, eventDay, event.title ?? event.label, event.foodName ?? '', event.amount ?? '', event.time ?? '', event.habitId ?? ''].join('|').slice(0, 200),
-      ),
-      key: [event.kind, eventDay, event.title ?? event.label, event.foodName ?? '', event.amount ?? '', event.time ?? ''].join('|').slice(0, 200),
-      kind: event.kind,
-      label: event.label,
-      day: eventDay,
-      appliedAt: stamp,
-    }
+    const recordsBefore = countRecords(data, life)
     if (event.kind === 'task') {
       const task = makeTask(
         {
@@ -541,31 +675,37 @@ export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Fo
         },
         eventDay,
       )
-      const receipt = { ...base, id: stableId(base.key), label: task.title, kind: 'task' }
-      task.id = receipt.id
-      if (!addReceipt(receipt)) continue
+      task.id = newId()
       data.tasks = [...data.tasks, task]
+      receipts.push(receiptFor(event, eventDay, 'task', task.title, confirmationId, 'task:' + task.id, stamp))
     } else if (event.kind === 'food') {
-      for (const item of event.foodItems ?? []) {
+      // If any part of the meal is still a portion question, save the known
+      // parts and leave the ambiguous part for the user to answer. Nothing with
+      // an unknown amount is ever written.
+      const items = event.foodItems ?? []
+      if (!items.length) {
+        skipped++
+        continue
+      }
+      for (const item of items) {
         const food = catalog.find((f) => f.code === item.foodId)
         if (!food) {
           skipped++
           continue
         }
-        const receipt = { ...base, id: stableId(base.key + '|' + item.foodId), key: base.key + '|' + item.foodId, kind: 'food', label: `${item.foodName} · ${item.grams} g` }
-        if (!addReceipt(receipt)) continue
-        const entry: MealEntry = { id: receipt.id, day: eventDay, meal: event.meal ?? mealNow(now), code: food.code, grams: item.grams }
+        const entryId = newId()
+        const entry: MealEntry = { id: entryId, day: eventDay, meal: event.meal ?? mealNow(now), code: food.code, grams: item.grams }
         data.diet = logFood(data.diet, food, entry)
+        receipts.push(receiptFor(event, eventDay, 'food', `${item.foodName} · ${item.grams} g`, confirmationId, 'diet:' + entryId, stamp))
       }
     } else if (event.kind === 'expense' || event.kind === 'income') {
       if (event.amount === undefined) {
         skipped++
         continue
       }
-      const receipt = { ...base, kind: event.kind }
-      if (!addReceipt(receipt)) continue
+      const entryId = newId()
       const entry: MoneyEntry = {
-        id: receipt.id,
+        id: entryId,
         day: eventDay,
         kind: event.entryKind ?? 'expense',
         amount: event.amount,
@@ -573,53 +713,71 @@ export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Fo
         method: event.entryKind === 'income' ? 'Bank' : 'UPI',
         note: event.title ?? '',
       }
-      if (event.entryKind === 'income') entry.category = (['Allowance', 'Pay', 'Gift', 'Cashback', 'Other'] as const).includes((event.spendKind ?? 'Other') as never) ? (event.spendKind as MoneyEntry['category']) : 'Other'
+      if (event.entryKind === 'income')
+        entry.category = (['Allowance', 'Pay', 'Gift', 'Cashback', 'Other'] as const).includes((event.spendKind ?? 'Other') as never)
+          ? (event.spendKind as MoneyEntry['category'])
+          : 'Other'
       data.ledger = { ...data.ledger, entries: [...data.ledger.entries, entry] }
-      receipts[receipts.length - 1].label = `${event.entryKind === 'income' ? '+' : '−'}₹${event.amount / 100} · ${String(entry.category)}`
+      const receipt = receiptFor(
+        event,
+        eventDay,
+        event.kind,
+        `${event.entryKind === 'income' ? '+' : '−'}₹${event.amount / 100} · ${String(entry.category)}`,
+        confirmationId,
+        'ledger:' + entryId,
+        stamp,
+      )
+      receipts.push(receipt)
     } else if (event.kind === 'sleep' && event.minutes) {
-      const receipt = { ...base, kind: 'sleep' }
-      if (!addReceipt(receipt)) continue
-      const endTime = event.time ?? '07:00'
-      const endMinutes = minsOf(endTime)
-      const startMinutes = endMinutes - event.minutes
-      const startDay = startMinutes < 0 ? offset(eventDay, -1) : eventDay
-      const wrapped = ((startMinutes % 1440) + 1440) % 1440
-      const startTime = String(Math.floor(wrapped / 60)).padStart(2, '0') + ':' + String(wrapped % 60).padStart(2, '0')
-      const record: SleepRecord = {
-        id: receipt.id,
-        day: eventDay,
-        start: `${startDay}T${startTime}:00`,
-        end: `${eventDay}T${endTime}:00`,
-        minutes: event.minutes,
-        source: 'manual',
+      // A sleep length with no measured end time is stored as a duration only.
+      const recordId = newId()
+      let record: SleepRecord
+      if (event.time) {
+        const endMinutes = minsOf(event.time)
+        const startMinutes = endMinutes - event.minutes
+        const startDay = startMinutes < 0 ? offset(eventDay, -1) : eventDay
+        const wrapped = ((startMinutes % 1440) + 1440) % 1440
+        const startTime = String(Math.floor(wrapped / 60)).padStart(2, '0') + ':' + String(wrapped % 60).padStart(2, '0')
+        record = {
+          id: recordId,
+          day: eventDay,
+          start: `${startDay}T${startTime}:00`,
+          end: `${eventDay}T${event.time}:00`,
+          minutes: event.minutes,
+          source: 'manual',
+        }
+      } else {
+        record = { id: recordId, day: eventDay, minutes: event.minutes, source: 'manual' }
       }
+      const before = snapshot(eventDay)
       life = { ...life, sleep: { ...life.sleep, [eventDay]: [...(life.sleep[eventDay] ?? []), record] } }
       data.health = { ...data.health, [eventDay]: { ...data.health[eventDay], sleep: event.minutes } }
+      receipts.push({ ...receiptFor(event, eventDay, 'sleep', event.label, confirmationId, 'sleep:' + recordId, stamp), before })
     } else if (event.kind === 'habit-done' && event.habitId) {
       const habit = data.growth.habits.find((h) => h.id === event.habitId)
       if (!habit) {
         skipped++
         continue
       }
-      const receipt = { ...base, id: stableId(base.key), kind: 'habit-done' }
-      if (!addReceipt(receipt)) continue
+      const before = snapshot(eventDay, habit.id)
       const value = event.habitValue ?? (habit.kind === 'count' ? habit.target : 1)
       const updated = logHabit(habit, eventDay, { value })
       data.growth = { ...data.growth, habits: data.growth.habits.map((h) => (h.id === habit.id ? updated : h)) }
-      receipts[receipts.length - 1].label = `${habit.name} · ${eventDay}`
+      receipts.push({
+        ...receiptFor(event, eventDay, 'habit-done', `${habit.name} · ${eventDay}`, confirmationId, 'habit:' + habit.id + ':' + eventDay, stamp),
+        before,
+      })
     } else if (event.kind === 'focus' && event.minutes) {
-      const receipt = { ...base, kind: 'focus' }
-      if (!addReceipt(receipt)) continue
       data.timer = { seconds: event.minutes * 60, endsAt: null, remaining: event.minutes * 60 }
+      receipts.push(receiptFor(event, eventDay, 'focus', event.label, confirmationId, undefined, stamp))
     } else if (event.kind === 'note') {
-      const receipt = { ...base, kind: 'note' }
-      if (!addReceipt(receipt)) continue
+      const noteId = newId()
       life = {
         ...life,
         notes: [
           ...life.notes,
           {
-            id: receipt.id,
+            id: noteId,
             title: (event.title ?? 'Note').slice(0, 80),
             body: event.noteBody ?? event.label,
             folder: 'Journal',
@@ -631,19 +789,23 @@ export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Fo
           },
         ],
       }
+      receipts.push(receiptFor(event, eventDay, 'note', (event.title ?? 'Note').slice(0, 80), confirmationId, 'note:' + noteId, stamp))
     } else if (event.kind === 'checkin') {
-      const receipt = { ...base, kind: 'checkin' }
-      if (!addReceipt(receipt)) continue
       const existing = data.health[eventDay] ?? {}
       const patch: typeof existing & { wake?: string } = { ...existing }
       if (event.mood !== undefined && patch.mood === undefined) patch.mood = event.mood
       if (event.time && patch.wake === undefined) patch.wake = event.time
+      const changed =
+        patch.mood !== existing.mood || patch.wake !== (existing as { wake?: string }).wake
       data.health = { ...data.health, [eventDay]: patch }
+      if (changed) {
+        const before = snapshot(eventDay)
+        receipts.push({ ...receiptFor(event, eventDay, 'checkin', event.label, confirmationId, 'checkin:' + eventDay, stamp), before })
+      } else skipped++
     } else if (event.kind === 'urge') {
-      const receipt = { ...base, kind: 'urge' }
-      if (!addReceipt(receipt)) continue
+      const urgeId = newId()
       const record: UrgeEvent = {
-        id: receipt.id,
+        id: urgeId,
         day: eventDay,
         time: event.time ?? String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'),
         intensity: event.urgeIntensity ?? 3,
@@ -651,6 +813,40 @@ export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Fo
         trigger: event.trigger,
       }
       life = { ...life, recovery: { ...life.recovery, urges: [...life.recovery.urges, record] } }
+      receipts.push(receiptFor(event, eventDay, 'urge', event.label, confirmationId, 'urge:' + urgeId, stamp))
+    }
+    // A receipt is only kept if it really created (or changed) something. Mood
+    // and wake check-ins do not change the record count, so they are judged by
+    // whether they pushed a receipt of their own.
+    if (
+      receipts.length &&
+      countRecords(data, life) === recordsBefore &&
+      event.kind !== 'checkin' &&
+      event.kind !== 'focus' &&
+      !(event.kind === 'habit-done' && receipts[receipts.length - 1].kind === 'habit-done')
+    ) {
+      receipts.pop()
+      skipped++
+    }
+  }
+  // The confirmation itself is written into the journal, so a replay after a
+  // reload is recognised from stored data and never depends on component state.
+  if (receipts.length) {
+    life = {
+      ...life,
+      transcript: [
+        ...life.transcript.slice(-400),
+        {
+          id: newId(),
+          day,
+          at: stamp,
+          text: `Saved ${receipts.length} record${receipts.length > 1 ? 's' : ''}.`,
+          role: 'bloom' as const,
+          planId: plan.planId,
+          confirmationId,
+          actions: receipts,
+        },
+      ],
     }
   }
   data.life = life
@@ -659,34 +855,116 @@ export function applyPlan(input: Data, plan: BloomPlan, day: string, catalog: Fo
     : skipped
       ? `Nothing was saved yet — ${skipped} item${skipped > 1 ? 's need' : ' needs'} more detail.`
       : 'Nothing was saved.'
-  return { data, receipts, message, skipped }
+  return { data, receipts, message, skipped, confirmationId }
 }
 
-// Undo a batch of applied receipts. Restores the records those receipts created.
+function receiptFor(
+  event: DraftEvent,
+  eventDay: string,
+  kind: string,
+  label: string,
+  confirmationId: string,
+  target: string | undefined,
+  stamp: number,
+): ActionReceipt {
+  const key = [kind, eventDay, event.title ?? event.label, event.foodName ?? '', event.amount ?? '', event.time ?? '', event.habitId ?? '']
+    .join('|')
+    .slice(0, 200)
+  return {
+    id: stableId(confirmationId + '|' + key + '|' + (target ?? '') + '|' + newId().slice(0, 6)),
+    key,
+    kind,
+    label,
+    day: eventDay,
+    appliedAt: stamp,
+    planId: event.planId,
+    confirmationId,
+    ...(target ? { target } : {}),
+  }
+}
+
+// Counts the records a plan touches, so a receipt is never issued for a write
+// that did not happen.
+function countRecords(data: Data, life: LifeData) {
+  return (
+    data.tasks.length +
+    data.diet.entries.length +
+    data.ledger.entries.length +
+    life.notes.length +
+    life.recovery.urges.length +
+    Object.values(life.sleep).reduce((a, b) => a + b.length, 0) +
+    data.growth.habits.reduce((a, h) => a + Object.keys(h.entries).length, 0)
+  )
+}
+
+// Undo a batch of applied receipts. Each receipt names the exact record it
+// created, so undo removes that record and leaves anything else alone — even a
+// second identical record saved in a different confirmation.
 export function undoReceipts(data: Data, receipts: ActionReceipt[]): Data {
-  const ids = new Set(receipts.map((r) => r.id))
+  const byTarget = new Map<string, string[]>()
+  const ids = new Set<string>()
+  for (const r of receipts) {
+    ids.add(r.id)
+    if (!r.target) continue
+    const [kind, ...rest] = r.target.split(':')
+    const value = rest.join(':')
+    byTarget.set(kind, [...(byTarget.get(kind) ?? []), value])
+  }
+  const hit = (kind: string, id: string) => (byTarget.get(kind) ?? []).includes(id)
   const next: Data = {
     ...data,
-    tasks: data.tasks.filter((t) => !ids.has(t.id)),
-    diet: { ...data.diet, entries: data.diet.entries.filter((e) => !ids.has(e.id)) },
-    ledger: { ...data.ledger, entries: data.ledger.entries.filter((e) => !ids.has(e.id)) },
+    tasks: data.tasks.filter((t) => !hit('task', t.id)),
+    diet: { ...data.diet, entries: data.diet.entries.filter((e) => !hit('diet', e.id)) },
+    ledger: { ...data.ledger, entries: data.ledger.entries.filter((e) => !hit('ledger', e.id)) },
   }
   if (data.life) {
     const sleep: Record<string, SleepRecord[]> = {}
     for (const [key, list] of Object.entries(data.life.sleep)) {
-      const kept = list.filter((r) => !ids.has(r.id))
+      const kept = list.filter((r) => !hit('sleep', r.id))
       if (kept.length) sleep[key] = kept
     }
     next.life = {
       ...data.life,
       sleep,
-      recovery: { ...data.life.recovery, urges: data.life.recovery.urges.filter((u) => !ids.has(u.id)) },
-      notes: data.life.notes.filter((n) => !ids.has(n.id)),
+      recovery: { ...data.life.recovery, urges: data.life.recovery.urges.filter((u) => !hit('urge', u.id)) },
+      notes: data.life.notes.filter((n) => !hit('note', n.id)),
       transcript: data.life.transcript.map((t) => ({
         ...t,
         actions: t.actions?.map((a) => (ids.has(a.id) ? { ...a, undone: true } : a)),
       })),
     }
+  }
+  // Put back the values that existed before this batch touched them.
+  const health = { ...data.health }
+  const habits = data.growth.habits.map((h) => ({ ...h }))
+  let touched = false
+  for (const r of receipts) {
+    if (!r.before || !r.day) continue
+    let parsed: { health?: unknown; habit?: { id: string; entry: unknown } } | undefined
+    try {
+      parsed = JSON.parse(r.before) as typeof parsed
+    } catch {
+      continue
+    }
+    if (parsed?.health !== undefined) {
+      if (parsed.health === null) delete health[r.day]
+      else health[r.day] = parsed.health as (typeof health)[string]
+      touched = true
+    }
+    if (parsed?.habit) {
+      const habit = habits.find((h) => h.id === parsed!.habit!.id)
+      if (habit) {
+        const entries = { ...habit.entries }
+        if (parsed.habit.entry === null) delete entries[r.day]
+        else entries[r.day] = parsed.habit.entry as (typeof entries)[string]
+        habit.entries = entries
+        touched = true
+      }
+    }
+  }
+  if (touched) {
+    next.health = health
+    next.growth = { ...data.growth, habits }
   }
   return next
 }
