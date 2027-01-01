@@ -38,6 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** A single trusted, bundled origin. The APK has no INTERNET permission. */
@@ -71,7 +72,7 @@ public final class MainActivity extends Activity {
                 payload.put("text",text);
                 payload.put("name",source.getLastPathSegment()==null?"export":source.getLastPathSegment());
                 dispatch("importFile",payload.toString());
-            }catch(IOException|RuntimeException failure){dispatch("importFile","{\"error\":\"unreadable\"}");}
+            }catch(IOException|JSONException|RuntimeException failure){dispatch("importFile","{\"error\":\"unreadable\"}");}
         });
     }
     private String healthDay;
