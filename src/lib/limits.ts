@@ -11,6 +11,9 @@ export type AppLimit = {
   name: string
   pkg?: string
   minutes: number
+  // Estimated app opens allowed per day. Zero or missing means no opens check.
+  // With minutes 0 and opens above 0 the limit is opens-only.
+  opens?: number
   // Days this limit applies on, 0 = Sunday. Missing means every day.
   days?: number[]
   // Minutes from midnight when the limit is active. Missing means all day.
@@ -44,14 +47,25 @@ export const limitRules: { id: LimitRule; label: string; note: string }[] = [
 export function matches(a: Pick<UsageApp, 'name' | 'pkg'>, b: Pick<UsageApp, 'name' | 'pkg'>) {
   return a.pkg && b.pkg ? a.pkg === b.pkg : a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
 }
+/** A limit has a time check unless it is opens-only (minutes 0 with opens above 0). */
+export function hasTimeLimit(limit: AppLimit) {
+  return limit.minutes > 0 || !(limit.opens && limit.opens > 0)
+}
 export function limitStats(limit: AppLimit, usage?: Usage) {
   const matched = usage?.apps.filter((a) => matches(limit, a)) ?? []
   const known = !!matched.length || !!(usage?.source === 'device' && limit.pkg)
   const minutes = matched.reduce((n, a) => n + a.minutes, 0)
+  // Opens are summed across matched rows. Missing opens count as unknown, not zero.
+  const opensKnown = matched.some((a) => typeof a.opens === 'number')
+  const opens = matched.reduce((n, a) => n + (a.opens ?? 0), 0)
+  const timeReached = hasTimeLimit(limit) && minutes > 0 && minutes >= limit.minutes
+  const opensReached = !!limit.opens && limit.opens > 0 && opensKnown && opens >= limit.opens
   return {
     minutes,
+    opens,
+    opensKnown,
     known,
-    reached: known && minutes > 0 && minutes >= limit.minutes,
+    reached: known && (timeReached || opensReached),
     left: limit.minutes - minutes,
   }
 }
@@ -181,6 +195,7 @@ export function validLimits(limits: AppLimit[]) {
         l.minutes >= 0 &&
         l.minutes <= 1440 &&
         (!l.pkg || (typeof l.pkg === 'string' && l.pkg.length <= 450)) &&
+        (l.opens === undefined || (Number.isInteger(l.opens) && l.opens >= 0 && l.opens <= 500)) &&
         (l.days === undefined ||
           (Array.isArray(l.days) && l.days.length <= 7 && l.days.every((d) => weekdays.includes(d)))) &&
         (l.windows === undefined ||

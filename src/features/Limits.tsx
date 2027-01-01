@@ -50,7 +50,7 @@ export function LimitsCard() {
       {limits.length ? (
         <div className="budget-grid">
           {limits.map((l) => {
-            const { minutes, reached, known, left } = limitStats(l, data.usage[today])
+            const { minutes, reached, known, left, opens, opensKnown } = limitStats(l, data.usage[today])
             const decision = limitDecision(l, data.usage[today], support)
             return (
               <button className="app-limit" key={l.id} onClick={() => open({ kind: 'limit', limit: l })}>
@@ -62,7 +62,9 @@ export function LimitsCard() {
                       {l.name}
                     </strong>
                     <span>
-                      {known ? duration(minutes) : '—'} / {duration(l.minutes)}
+                      {known ? duration(minutes) : '—'}
+                      {l.minutes > 0 || !l.opens ? ` / ${duration(l.minutes)}` : ''}
+                      {l.opens ? ` · ${opensKnown ? opens : '?'} / ${l.opens} opens` : ''}
                     </span>
                   </span>
                   <Progress total={l.minutes} value={minutes} tone={reached ? 'orange' : 'green'} />
@@ -170,6 +172,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
   )
   const [custom, write] = useState(initial?.name || '')
   const [value, set] = useState(String(limit?.minutes ?? 30))
+  const [opens, setOpens] = useState(limit?.opens ? String(limit.opens) : '')
   const [error, err] = useState('')
   const [rule, pickRule] = useState<LimitRule>(limit ? ruleFor(limit) : 'remind')
   const [days, pickDays] = useState<number[]>(limit ? limitDays(limit) : [0, 1, 2, 3, 4, 5, 6])
@@ -188,6 +191,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     id: id || '',
     name: chosen.name,
     minutes: Number(value),
+    opens: Number(opens) || undefined,
     pkg: chosen.pkg,
     rule,
     days,
@@ -195,7 +199,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     cooldownMinutes: Number(cooldown) || 0,
   }
   const decision = limitDecision(preview, data.usage[today], support)
-  const { known, minutes } = limitStats(preview, data.usage[today])
+  const { known, minutes, opens: opensToday, opensKnown } = limitStats(preview, data.usage[today])
   function save() {
     if (!chosen.name) return err('Choose an app or enter its name.')
     if (!existing && data.limits.length >= 200) return err('Remove an old limit first.')
@@ -287,6 +291,23 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
             onChange={(e) => set(e.target.value)}
           />
         </label>
+        <label>
+          Opens per day (optional)
+          <input
+            type="number"
+            min={0}
+            max={500}
+            step={1}
+            inputMode="numeric"
+            value={opens}
+            placeholder="No opens limit"
+            onChange={(e) => setOpens(e.target.value)}
+          />
+        </label>
+        <p className="fine-note">
+          Opens are estimated from real app changes on Android, not counted per screen. If Usage Access is off or the
+          phone does not report them, the opens limit stays unknown and never fires.
+        </p>
         <div className="chips">
           {[0, 15, 30, 45, 60, 90].map((n) => (
             <button type="button" key={n} aria-pressed={value === String(n)} onClick={() => set(String(n))}>
@@ -297,6 +318,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
         {known && (
           <p className="fine-note">
             Today’s use · {duration(minutes)}
+            {opensKnown ? ` · ${opensToday} ${opensToday === 1 ? 'open' : 'opens'} (estimated)` : ' · opens unknown'}
             {existing && !limit ? ' · Saving updates your existing limit.' : ''}
           </p>
         )}

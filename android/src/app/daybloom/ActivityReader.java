@@ -78,7 +78,7 @@ final class ActivityReader {
             if(k!=null && e.getTimeStamp()<=end)
                 ledger.event(e.getTimeStamp(), k, e.getPackageName(), e.getClassName());
         }
-        ledger.flush(end);
+        ledger.finish(end);
         if (!allowed()) throw new SecurityException();
         JSONObject result=new JSONObject();
         Set<String> names=new HashSet<>();
@@ -86,21 +86,25 @@ final class ActivityReader {
             ForegroundLedger.Day day=row.getValue();
             JSONArray bars=new JSONArray();
             for(int value:day.round(day.hours)) bars.put(value);
-            List<String> list=new ArrayList<>(day.apps.keySet());
-            list.sort((a,b)->Long.compare(day.apps.get(b),day.apps.get(a)));
-            long[] values=new long[list.size()];
-            for(int i=0;i<list.size();i++)values[i]=day.apps.get(list.get(i));
-            int[] minutes=day.round(values);
+            Set<String> pkgs=new HashSet<>(day.apps.keySet());
+            pkgs.addAll(day.opens.keySet());
+            List<String> list=new ArrayList<>(pkgs);
+            list.sort((a,b)->{
+                long x=day.apps.getOrDefault(b,0L), y=day.apps.getOrDefault(a,0L);
+                return x!=y ? Long.compare(x,y) : a.compareTo(b);
+            });
             JSONArray apps=new JSONArray();
-            for(int i=0;i<list.size();i++){
-                if(minutes[i]==0)continue;
-                String pkg=list.get(i);
+            for(String pkg:list){
+                long ms=day.apps.getOrDefault(pkg,0L);
+                int opens=day.opens.getOrDefault(pkg,0);
+                int minutes=ForegroundLedger.Day.appMinutes(ms);
+                if(minutes==0&&opens==0)continue;
                 names.add(pkg);
-                apps.put(new JSONObject().put("pkg",pkg).put("name",label(pkg)).put("minutes",minutes[i]));
+                apps.put(new JSONObject().put("pkg",pkg).put("name",label(pkg)).put("minutes",minutes).put("opens",opens));
             }
             JSONObject daily=new JSONObject()
                     .put("source","device").put("apps",apps).put("minutes",day.minutes())
-                    .put("hourly",bars).put("updatedAt",end);
+                    .put("hourly",bars).put("updatedAt",end).put("partial",day.partial);
             if(ledger.reportsUnlocks())daily.put("pickups",day.unlocks);
             result.put(row.getKey().toString(),daily);
         }

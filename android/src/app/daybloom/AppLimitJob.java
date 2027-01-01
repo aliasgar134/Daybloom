@@ -59,6 +59,8 @@ public final class AppLimitJob extends JobService {
             if(days!=null&&days.length()>0) kept.put("days",days);
             JSONArray windows=item.optJSONArray("windows");
             if(windows!=null&&windows.length()>0) kept.put("windows",windows);
+            int opens=item.optInt("opens",0);
+            if(opens>0&&opens<=500) kept.put("opens",opens);
             int cooldown=item.optInt("cooldownMinutes",0);
             if(cooldown>0&&cooldown<=240) kept.put("cooldownMinutes",cooldown);
             long releasedUntil=item.optLong("releasedUntil",0);
@@ -150,7 +152,14 @@ public final class AppLimitJob extends JobService {
                 for(int j=0;j<apps.length();j++){
                     JSONObject a=apps.getJSONObject(j);
                     int minutes=a.optInt("minutes",0);
-                    if(name.equals(a.optString("pkg"))&&minutes>0&&minutes>=l.getInt("minutes")){
+                    int opens=a.optInt("opens",0);
+                    int minuteLimit=l.optInt("minutes",0);
+                    int opensLimit=l.optInt("opens",0);
+                    // Same rule as src/lib/limits.ts: an opens-only limit has no time check.
+                    boolean timeLimit=minuteLimit>0||opensLimit<=0;
+                    boolean hitMinutes=timeLimit&&minutes>0&&minutes>=minuteLimit;
+                    boolean hitOpens=opensLimit>0&&opens>=opensLimit;
+                    if(name.equals(a.optString("pkg"))&&(hitMinutes||hitOpens)){
                         sent.add(name);
                         String rule=l.optString("rule","remind");
                         if("block".equals(rule))strongest="block";

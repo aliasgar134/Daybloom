@@ -355,3 +355,16 @@ Not done this round:
 * `docs/store/` holds drafts only: signing, listing, data safety, health apps, content rating, privacy policy, test plan, licence, assets. Nothing is registered, uploaded or published. No screenshots exist.
 * Checks: `npm test` 218/218, `tsc` clean, `npm run build` (includes notices) passes, `npm run test:flow` 6/6 (jsdom, not visual QA).
 * Not done: AAB built, device tests, seeded upgrade test, Play App Signing decision, palette UI, PDF/EPUB.
+
+## Round 10: usage accuracy, opens, labels
+
+Done, with tests:
+* `src/lib/usageLedger.ts` is the reference rules for usage. `ForegroundLedger.java` is a port of it (runtime path on Android). Device time is the wall-clock union of visible time. App time is per app, so overlap is kept. Repeated transitions are deduped, and switching activities within one app is not a new open. Screen-off, locked, out-of-window and reboot time is never counted. An unknown starting state marks the first day `partial`.
+* Bug fixed in the Java path: app minutes were forced to add up to the device total, which removed legitimate overlap. Each app is now rounded on its own, and the hourly bars keep the device total.
+* Opens: estimated from real app transitions. `limits.ts` has an `opens` threshold. An opens-only limit is minutes 0 with opens above 0. A zero-minute limit without opens keeps its meaning as a day away. Unknown opens never fire.
+* Labels: `productive`, `neutral` or `distracted` per app, stored in `data.appLabels`, validated, and editable on the Screen tab. Labelled minutes are shown with an overlap caveat.
+* `block` is still never reported as supported (MainActivity returns block:false), so it stays a warning.
+
+Tests: `tests/usageLedger.test.ts` (16), `tests/usageLimits.test.ts` (8). `android/test/app/daybloom/LedgerTest.java` was rewritten (10 scenarios) and is NOT executed: no JDK compiler exists in this sandbox.
+
+Not done in this round: time-of-day study allowlists (beyond existing limit windows), progressive pause and challenge, replacement task, streak grace, emergency access and owner override, focus score, cross-domain insights, and true chart redesign (text summaries only).

@@ -40,7 +40,7 @@ test('app time matching uses stable Android package IDs and explicit name matche
   assert.equal(validLimits([limit, limit]), false)
   assert.equal(validLimits([{ ...limit, minutes: -1 }]), false)
   assert.equal(matches(limit, { name: ' video ' }), true)
-  assert.deepEqual(limitStats(limit, usage), { minutes: 48, known: true, left: -18, reached: true })
+  assert.deepEqual(limitStats(limit, usage), { minutes: 48, known: true, left: -18, opens: 0, opensKnown: false, reached: true })
   assert.equal(limitStats({ ...limit, minutes: 0 }, undefined).reached, false)
   assert.equal(limitStats({ ...limit, minutes: 0 }, { ...usage, apps: [] }).reached, false)
   assert.equal(limitStats({ ...limit, minutes: 0 }, usage).reached, true)

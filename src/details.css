@@ -1231,3 +1231,15 @@
 .repeat-settings .delete-confirm {
   margin-top: 10px;
 }
+
+.app-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.85em;
+}
+.app-meta select {
+  min-height: 36px;
+}

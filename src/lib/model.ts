@@ -49,6 +49,8 @@ export interface UsageApp {
   name: string
   minutes: number
   pkg?: string
+  // Estimated opens from real foreground transitions. Missing on older records.
+  opens?: number
 }
 export type Usage = {
   minutes: number
@@ -57,7 +59,11 @@ export type Usage = {
   hourly?: number[]
   source: 'manual' | 'device' | 'sample'
   updatedAt?: number
+  // True when the first day was read without knowing the state at its start.
+  partial?: boolean
 }
+// What the user says an app is for. Stored per app, and editable at any time.
+export type AppLabel = 'productive' | 'distracted' | 'neutral'
 export type Timer = {
   seconds: number
   endsAt: number | null
@@ -79,6 +85,7 @@ export interface Data {
   goals: Goals
   tasks: Task[]
   usage: Record<string, Usage>
+  appLabels?: Record<string, AppLabel>
   health: Record<string, Health>
   timer?: Timer
   sessions: Session[]

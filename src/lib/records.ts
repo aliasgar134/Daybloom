@@ -63,18 +63,31 @@ const plain = (a: unknown) => typeof a === 'object' && a !== null && !Array.isAr
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Choose a valid Daybloom backup.')
 }
+const appLabelValues = ['productive', 'distracted', 'neutral']
+export function validAppLabels(value: unknown) {
+  if (!plain(value)) return false
+  const entries = Object.entries(value as Record<string, unknown>)
+  return entries.length <= 500 && entries.every(([k, v]) => str(k, 450) && appLabelValues.includes(v as string))
+}
+
 export function validUsage(u: Usage) {
   return (
     plain(u) &&
     int(u.minutes, 0, 1500) &&
     ['manual', 'device', 'sample'].includes(u.source) &&
     (u.pickups === undefined || int(u.pickups, 0, 100000)) &&
+    (u.partial === undefined || typeof u.partial === 'boolean') &&
     (u.updatedAt === undefined || int(u.updatedAt)) &&
     (u.hourly === undefined ||
       (Array.isArray(u.hourly) && u.hourly.length === 24 && u.hourly.every((n) => int(n, 0, 120)))) &&
     arr(u.apps, 5000) &&
     u.apps.every(
-      (a) => plain(a) && str(a.name, 250) && int(a.minutes, 0, 1500) && (!a.pkg || str(a.pkg, 450)),
+      (a) =>
+        plain(a) &&
+        str(a.name, 250) &&
+        int(a.minutes, 0, 1500) &&
+        (!a.pkg || str(a.pkg, 450)) &&
+        (a.opens === undefined || int(a.opens, 0, 100000)),
     )
   )
 }
@@ -192,6 +205,7 @@ export function parseRecords(text: string, local = false): Data {
   check(arr(value.seen, 200) && value.seen.every((s) => str(s, 200)))
   check(!value.timer || validTimer(value.timer))
   check(value.ledger === undefined || validMoney(value.ledger, validDate))
+  check(value.appLabels === undefined || validAppLabels(value.appLabels))
   check(value.diet === undefined || validDiet(value.diet, validDate))
   check(value.growth === undefined || validGrowth(value.growth, validDate))
   check(value.limits === undefined || validLimits(value.limits))

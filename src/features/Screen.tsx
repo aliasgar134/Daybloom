@@ -18,8 +18,9 @@ import {
 } from 'lucide-react'
 import { useApp } from '../lib/context.tsx'
 import { duration, formatDate, labelDay, offset } from '../lib/dates.ts'
-import { addUsage, type UsageApp } from '../lib/model.ts'
+import { addUsage, type AppLabel, type UsageApp } from '../lib/model.ts'
 import { busiest, phoneStats } from '../lib/stats.ts'
+import { appLabelOptions, labelKey, labelOf, labelTotals } from '../lib/appLabels.ts'
 import { device } from '../lib/device.ts'
 import { AppIcon } from '../components/AppIcon.tsx'
 import { LimitsCard } from './Limits.tsx'
@@ -179,13 +180,15 @@ export function ScreenCard({
   )
 }
 export function ScreenPage() {
-  const { data, today, status, sample, open, sync, syncing, screenStart } = useApp()
+  const { data, today, update, status, sample, open, sync, syncing, screenStart } = useApp()
   const [selected, setSelected] = useState(screenStart?.date === today ? '' : screenStart?.date || '')
   const stamp = selected || today
   const [range, rangeSet] = useState<'day' | 'week'>(screenStart?.week ? 'week' : 'day')
   const week = range === 'week'
   const { usage, minutes, total, apps, count, days, pickups } = phoneStats(data, stamp, week)
   const peak = busiest(usage?.hourly)
+  const totals = labelTotals(usage, data.appLabels)
+  const labelled = totals.productive + totals.neutral + totals.distracted > 0
   const daily = data.goals.screen
   const connected = status === 'connected' && !sample
   const left = Math.abs(daily - minutes)
@@ -300,6 +303,18 @@ export function ScreenPage() {
               tone="purple"
               aside={<span className="hint">{week ? '7-day total' : labelDay(stamp, today, false)}</span>}
             />
+            {usage?.partial && (
+              <p className="hint">
+                Part of this day was read without knowing the phone’s state at its start, so some totals may be low.
+              </p>
+            )}
+            {labelled && (
+              <p className="hint" aria-live="polite">
+                Labelled minutes: productive {totals.productive}, neutral {totals.neutral}, distracted{' '}
+                {totals.distracted}, unlabelled {totals.unlabelled}. Apps can overlap, so these can add up to more
+                than screen time.
+              </p>
+            )}
             {apps.length ? (
               <div className="app-breakdown">
                 {[
@@ -314,6 +329,36 @@ export function ScreenPage() {
                         <span>{duration(a.minutes)}</span>
                       </div>
                       <Progress value={a.minutes} total={total} />
+                      {i < apps.length && (
+                        <div className="app-meta">
+                          <span>
+                            {a.opens === undefined
+                              ? 'Opens unknown'
+                              : `${a.opens} ${a.opens === 1 ? 'open' : 'opens'} (estimated)`}
+                          </span>
+                          <label>
+                            <span className="sr-only">Label for {a.name}</span>
+                            <select
+                              value={labelOf(data.appLabels, a) ?? ''}
+                              onChange={(e) =>
+                                update((d) => {
+                                  const next = { ...(d.appLabels ?? {}) }
+                                  const key = labelKey(a)
+                                  if (e.target.value) next[key] = e.target.value as AppLabel
+                                  else delete next[key]
+                                  return { ...d, appLabels: next }
+                                })
+                              }
+                            >
+                              {appLabelOptions.map((o) => (
+                                <option key={o.id} value={o.id}>
+                                  {o.text}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
                     </div>
                     {i < apps.length && (
                       <IconButton
