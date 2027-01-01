@@ -30,6 +30,7 @@ export type Task = {
   subjectId?: string
   reminder?: string
   template?: boolean
+  rank?: number
 }
 export type TaskDraft = Partial<Task> & { repeat?: import('./repetition.ts').RepeatDraft }
 export const moods = ['Rough', 'Low', 'Okay', 'Good', 'Great'] as const

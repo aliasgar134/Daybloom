@@ -6,7 +6,7 @@ import { parseRecords } from '../src/lib/records.ts'
 import { emptyData, upgradeData } from '../src/lib/model.ts'
 import { sleepInsights, suggestedBedtime, mergeWearableRecords, recoveryMetrics, urgeWaves, skinStats, putSkinEntry } from '../src/lib/maintenance.ts'
 import { parseFoodItems, waterGoalFor, gramMultiplier } from '../src/lib/nutrition.ts'
-import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progressOf, hasBlocker, expandSeries } from '../src/lib/taskEngine.ts'
+import { quickParse, quadrantOf, toggleDone, toggleSubtask, applyTemplate, progressOf, hasBlocker, expandSeries, reorderTask, taskRank } from '../src/lib/taskEngine.ts'
 import { recordsFromHealthCapture, sleepRecordFromCapture } from '../src/lib/maintenance.ts'
 import { csvToWearableRecords } from '../src/lib/healthCsv.ts'
 import { habitReminderOccurrences } from '../src/lib/device.ts'
@@ -21,6 +21,9 @@ import { addWater, cookedYield, freshMealPlan, groceryList, portionGrams, recipe
 import { applyPlan, confirmationIdFor, parsePlan, resolvePlan, undoReceipts } from '../src/lib/assistantBrain.ts'
 import { habitsFromCsv, habitsFromJson } from '../src/lib/habitCsv.ts'
 import { createSeries } from '../src/lib/repetition.ts'
+import { expandIcs, exportIcs, nthWeekday, parseIcs, parseIcsDate } from '../src/lib/ics.ts'
+import { applyIcsImport, planIcsImport, stableId } from '../src/lib/icsImport.ts'
+import { backlinkIndex, noteTitleLinks, outlineOf, parseInline, parseNote, parseTable, plainText, safeHref, splitCells, uniqueTitle } from '../src/lib/noteHtml.ts'
 import { makeTask } from '../src/lib/model.ts'
 import * as validators from '../src/lib/life.ts'
 import { catalog } from './helpers.ts'
@@ -834,4 +837,324 @@ test('quantitative progress reports laps and the fraction of the next goal', () 
   const exact = quantProgress(16, 8)
   assert.equal(exact.laps, 2)
   assert.equal(exact.exceeded, false, 'exactly on the goal is not "exceeded"')
+})
+
+// --- Calendar interchange (Tiqo's ics.dart port) ---------------------------
+
+const icsFeed = [
+  'BEGIN:VCALENDAR',
+  'VERSION:2.0',
+  'PRODID:-//Test//EN',
+  'BEGIN:VEVENT',
+  'UID:weekly-1',
+  'SUMMARY:Physics class',
+  'DTSTART:20270105T093000',
+  'DTEND:20270105T110000',
+  'LOCATION:Room 4',
+  'DESCRIPTION:Chapter 3\\, problems 1-8',
+  'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=5',
+  'EXDATE:20270107T093000',
+  'BEGIN:VALARM',
+  'TRIGGER:-PT15M',
+  'ABSTRACT:ignored inside a sub-block',
+  'END:VALARM',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:monthly-1',
+  'SUMMARY:Rent',
+  'DTSTART;VALUE=DATE:20270131',
+  'RRULE:FREQ=MONTHLY',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:folded-1',
+  'SUMMARY:A very long title that is',
+  '  folded across two lines',
+  'DTSTART:20270110T120000',
+  'DURATION:PT1H30M',
+  'END:VEVENT',
+  'BEGIN:VEVENT',
+  'UID:gone-1',
+  'SUMMARY:Cancelled thing',
+  'DTSTART:20270111T080000',
+  'STATUS:CANCELLED',
+  'END:VEVENT',
+  'END:VCALENDAR',
+].join('\r\n')
+
+test('parseIcs unfolds lines, reads dates, skips sub-blocks and cancelled events', () => {
+  const events = parseIcs(icsFeed)
+  assert.equal(events.length, 3, 'the cancelled event is dropped and VALARM lines are skipped')
+  const weekly = events.find((e) => e.uid === 'weekly-1')!
+  assert.equal(weekly.title, 'Physics class')
+  assert.equal(weekly.startDay, '2027-01-05')
+  assert.equal(weekly.startTime, '09:30')
+  assert.equal(weekly.endTime, '11:00')
+  assert.equal(weekly.location, 'Room 4')
+  assert.equal(weekly.notes, 'Chapter 3, problems 1-8')
+  assert.equal(weekly.rrule.BYDAY, 'TU,TH')
+  const folded = events.find((e) => e.uid === 'folded-1')!
+  assert.equal(folded.title, 'A very long title that is folded across two lines')
+  assert.equal(folded.spanDays, 1)
+  assert.equal(folded.endTime, '13:30', 'DURATION advances the end time')
+  const monthly = events.find((e) => e.uid === 'monthly-1')!
+  assert.equal(monthly.allDay, true)
+  assert.equal(monthly.startTime, '')
+  // Plain date parsing and UTC conversion.
+  assert.deepEqual(parseIcsDate('20270105'), { day: '2027-01-05', time: '', allDay: true })
+  assert.equal(parseIcsDate('20270105T0930')?.time, '09:30')
+  assert.equal(parseIcsDate('nonsense'), null)
+  const zulu = parseIcsDate('20270105T093000Z')!
+  assert.match(zulu.day + 'T' + zulu.time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Z is converted to local wall clock')
+})
+
+test('expandIcs repeats weekly by weekday, honours EXDATE, COUNT and month ends', () => {
+  const events = parseIcs(icsFeed)
+  const weekly = events.filter((e) => e.uid === 'weekly-1')
+  const occ = expandIcs(weekly, '2027-01-01', '2027-03-01')
+  assert.deepEqual(
+    occ.map((o) => o.day),
+    ['2027-01-05', '2027-01-12', '2027-01-14', '2027-01-19'],
+    'the excluded Thursday is skipped, and like RFC 5545 it still counts toward COUNT=5',
+  )
+  const monthly = events.filter((e) => e.uid === 'monthly-1')
+  const rent = expandIcs(monthly, '2027-01-01', '2027-04-30')
+  assert.deepEqual(
+    rent.map((o) => o.day),
+    ['2027-01-31', '2027-03-31'],
+    'February and April have no day 31, so those months are skipped',
+  )
+  // Monthly on the last Friday and on the second Tuesday.
+  assert.equal(nthWeekday(2027, 1, -1, 5), 29)
+  assert.equal(nthWeekday(2027, 1, 2, 2), 12)
+  assert.equal(nthWeekday(2027, 2, 5, 1), 0, 'a fifth Monday that does not exist returns 0')
+  // Daily with an until date and an interval.
+  const daily = parseIcs(
+    ['BEGIN:VEVENT', 'UID:d1', 'SUMMARY:Walk', 'DTSTART:20270101T070000', 'RRULE:FREQ=DAILY;INTERVAL=2;UNTIL=20270107T235959', 'END:VEVENT'].join('\r\n'),
+  )
+  assert.deepEqual(
+    expandIcs(daily, '2027-01-01', '2027-01-31').map((o) => o.day),
+    ['2027-01-01', '2027-01-03', '2027-01-05', '2027-01-07'],
+  )
+  // A moved instance (RECURRENCE-ID) is excluded from the original slot.
+  const moved = parseIcs(
+    [
+      'BEGIN:VEVENT',
+      'UID:m1',
+      'SUMMARY:Standup',
+      'DTSTART:20270104T100000',
+      'RRULE:FREQ=DAILY;COUNT=3',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:m1',
+      'RECURRENCE-ID:20270105T100000',
+      'SUMMARY:Standup',
+      'DTSTART:20270105T150000',
+      'END:VEVENT',
+    ].join('\r\n'),
+  )
+  assert.deepEqual(
+    expandIcs(moved, '2027-01-01', '2027-01-31').map((o) => o.day + ' ' + o.time),
+    ['2027-01-04 10:00', '2027-01-05 15:00', '2027-01-06 10:00'],
+  )
+})
+
+test('exportIcs writes tasks that parse back to the same days and times', () => {
+  const tasks = [
+    { id: 't1', title: 'Dentist, check-up', day: '2027-01-09', time: '14:00', duration: 45, notes: 'Bring card', done: false },
+    { id: 't2', title: 'Rest day', day: '2027-01-10', time: '', duration: 30, notes: '', done: true },
+  ]
+  const out = exportIcs(tasks, new Date(Date.UTC(2027, 0, 1, 9, 0, 0)))
+  assert.match(out, /^BEGIN:VCALENDAR\r\n/)
+  assert.match(out, /SUMMARY:Dentist\\, check-up/)
+  assert.match(out, /STATUS:COMPLETED/)
+  const back = parseIcs(out)
+  assert.equal(back.length, 2)
+  const dentist = back.find((e) => e.title === 'Dentist, check-up')!
+  assert.equal(dentist.startDay, '2027-01-09')
+  assert.equal(dentist.startTime, '14:00')
+  assert.equal(dentist.endTime, '14:45')
+  assert.equal(dentist.notes, 'Bring card')
+  const rest = back.find((e) => e.title === 'Rest day')!
+  assert.equal(rest.allDay, true)
+  assert.equal(rest.startDay, '2027-01-10')
+})
+
+test('planIcsImport previews real tasks and skips duplicates on a second import', () => {
+  const raw = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT',
+    'UID:lab-1',
+    'SUMMARY:Physics lab',
+    'DTSTART:20270106T090000',
+    'DTEND:20270106T103000',
+    'END:VEVENT',
+    'BEGIN:VEVENT',
+    'UID:far-1',
+    'SUMMARY:Next year',
+    'DTSTART:20271215T090000',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n')
+  const plan = planIcsImport(raw, [], today, { days: 30, pastDays: 0 })
+  assert.equal(plan.events, 2)
+  assert.equal(plan.add.length, 1, 'the December event is outside the window')
+  assert.equal(plan.outsideWindow, 1)
+  assert.equal(plan.add[0].day, '2027-01-06')
+  assert.equal(plan.add[0].time, '09:00')
+  assert.equal(plan.add[0].duration, 90)
+  assert.equal(plan.add[0].category, 'Personal')
+  assert.equal(plan.first, '2027-01-06')
+  const saved = applyIcsImport([], plan)
+  assert.equal(saved.length, 1)
+  // Importing the same file again adds nothing.
+  const again = planIcsImport(raw, saved, today, { days: 30, pastDays: 0 })
+  assert.equal(again.add.length, 0)
+  assert.equal(again.duplicates, 1)
+  assert.equal(applyIcsImport(saved, again).length, 1)
+  // A task that exists with the same day/time/title under another id is also a duplicate.
+  const manual = [{ ...saved[0], id: 'manual-1' }]
+  const third = planIcsImport(raw, manual, today, { days: 30, pastDays: 0 })
+  assert.equal(third.duplicates, 1)
+  assert.equal(third.add.length, 0)
+  // Ids are stable for the same event.
+  assert.equal(stableId('abc'), stableId('abc'))
+  assert.notEqual(stableId('abc'), stableId('abd'))
+})
+
+// --- Note Markdown (Tiqo's note_html, note_table and note_refs port) -------
+
+test('parseNote reads headings, lists, tasks, fences, callouts and tables', () => {
+  const body = [
+    '# Physics',
+    '',
+    'A paragraph with **bold**, *italic*, ==mark==, {{gap}} and `code`.',
+    '',
+    '- one',
+    '- two',
+    '',
+    '1. first',
+    '2. second',
+    '',
+    '- [x] done thing',
+    '- [ ] open thing',
+    '',
+    '> [!tip] Remember',
+    '> [[Ohm law]] covers this',
+    '',
+    '| Term | Unit |',
+    '| :--- | ---: |',
+    '| Voltage | V |',
+    '| Current | A |',
+    '',
+    '```js',
+    'const v = 1',
+    '```',
+    '',
+    '![[Ohm law]]',
+    '---',
+  ].join('\n')
+  const blocks = parseNote(body)
+  const types = blocks.map((b) => b.type)
+  assert.deepEqual(types, ['heading', 'paragraph', 'list', 'list', 'tasks', 'quote', 'table', 'code', 'embed', 'hr'])
+  const heading = blocks[0] as { type: 'heading'; level: number; text: string }
+  assert.equal(heading.level, 1)
+  assert.equal(heading.text, 'Physics')
+  const tasks = blocks[4] as { type: 'tasks'; items: { text: string; done: boolean }[] }
+  assert.deepEqual(tasks.items, [
+    { text: 'done thing', done: true },
+    { text: 'open thing', done: false },
+  ])
+  const quote = blocks[5] as { type: 'quote'; callout: string; text: string }
+  assert.equal(quote.callout, 'tip')
+  assert.equal(quote.text, 'Remember\n[[Ohm law]] covers this')
+  const table = blocks[6] as { type: 'table'; head: string[]; aligns: string[]; rows: string[][] }
+  assert.deepEqual(table.head, ['Term', 'Unit'])
+  assert.deepEqual(table.aligns, ['left', 'right'])
+  assert.deepEqual(table.rows, [
+    ['Voltage', 'V'],
+    ['Current', 'A'],
+  ])
+  const code = blocks[7] as { type: 'code'; lang: string; text: string }
+  assert.equal(code.lang, 'js')
+  assert.equal(code.text, 'const v = 1')
+  assert.equal((blocks[8] as { type: 'embed'; title: string }).title, 'Ohm law')
+})
+
+test('parseTable rejects a marker row with the wrong width and pads short rows', () => {
+  assert.equal(parseTable(['a | b', '--- | --- | ---']), null)
+  assert.equal(parseTable(['only one line']), null)
+  const t = parseTable(['a | b | c', ':---: | --- | ---:', '1 | 2'])!
+  assert.deepEqual(t.aligns, ['center', 'none', 'right'])
+  assert.deepEqual(t.rows, [['1', '2', '']], 'a short row is padded to the header width')
+  assert.deepEqual(splitCells('| a \\| b | c |'), ['a | b', 'c'])
+})
+
+test('parseInline handles marks, code, gaps, wikilinks and safe links only', () => {
+  const parts = parseInline('See [[Ohm law|the law]] and [[Missing]] at [site](https://example.com) or [bad](javascript:alert(1))', [
+    'Ohm law',
+  ])
+  const links = parts.filter((p) => p.kind === 'link') as { text: string; href: string; link: string; exists?: boolean }[]
+  assert.equal(links.length, 3, 'the javascript: link is dropped, not rendered')
+  assert.equal(links[0].text, 'the law')
+  assert.equal(links[0].link, 'wiki')
+  assert.equal(links[0].exists, true)
+  assert.equal(links[1].text, 'Missing')
+  assert.equal(links[1].exists, false)
+  assert.equal(links[2].href, 'https://example.com')
+  assert.equal(links[2].link, 'external')
+  assert.ok(links.every((l) => !l.href.startsWith('javascript:')), 'no unsafe href reaches a link')
+  assert.ok(parts.some((p) => p.kind === 'text' && p.text.includes('[bad](javascript:alert(1))')), 'it stays visible as plain text')
+  const missing = parseInline('[[Nope]]').find((p) => p.kind === 'link') as { exists: boolean }
+  assert.equal(missing.exists, false)
+  assert.equal(safeHref('javascript:alert(1)'), null)
+  assert.equal(safeHref('data:text/html,x'), null)
+  assert.equal(safeHref('mailto:a@b.c'), 'mailto:a@b.c')
+  const kinds = parseInline('**b** *i* ~~s~~ ==m== {{g}} `c`').map((p) => p.kind)
+  assert.deepEqual(kinds, ['strong', 'text', 'em', 'text', 'strike', 'text', 'mark', 'text', 'gap', 'text', 'code'])
+  assert.equal(plainText('**bold** and {{gap}}'), 'bold and gap')
+  assert.equal(plainText('2 * 3 and == not a mark =='), '2 * 3 and == not a mark ==')
+})
+
+test('outline, title links, backlinks and unique titles', () => {
+  const notes = [
+    { id: 'a', title: 'Ohm law', body: '# Ohm law\n[[Voltage]]' },
+    { id: 'b', title: 'Circuits', body: 'Uses [[Ohm law]] and ![[Ohm law]] and [[Circuits]].' },
+    { id: 'c', title: 'Blank', body: 'See [[Ohm law|the law]].' },
+  ]
+  assert.deepEqual(outlineOf(notes[0].body), [{ level: 1, text: 'Ohm law', line: 0 }])
+  assert.deepEqual(noteTitleLinks(notes[1].body), ['Ohm law', 'Circuits'])
+  const index = backlinkIndex(notes)
+  assert.deepEqual(index.get('Ohm law')?.map((n) => n.id), ['b', 'c'])
+  assert.equal(index.get('Circuits'), undefined, 'a self-link is not a backlink')
+  assert.equal(uniqueTitle('Ohm law', ['Ohm law', 'Ohm law 2']), 'Ohm law 3')
+  assert.equal(uniqueTitle('  ', []), 'Untitled note')
+})
+
+test('reorderTask moves one task within its section and keeps other sections alone', () => {
+  const mk = (id: string, section?: string, rank?: number, day = '2027-01-01') => ({ ...makeTask({ title: id, day }, day), id, section, rank })
+  const tasks = [mk('a', 'Home'), mk('b', 'Home'), mk('c', 'Work'), mk('d', 'Home')]
+  const moved = reorderTask(tasks, 'd', -1)
+  const home = moved.filter((t) => t.section === 'Home').sort(taskRank).map((t) => t.id)
+  assert.deepEqual(home, ['a', 'd', 'b'])
+  assert.deepEqual(moved.filter((t) => t.section === 'Work').map((t) => t.id), ['c'])
+  // Moving past the ends is a no-op rather than an error.
+  const first = moved.filter((t) => t.section === 'Home').sort(taskRank)[0]
+  assert.deepEqual(reorderTask(moved, first.id, -1), moved)
+  const last = moved.filter((t) => t.section === 'Home').sort(taskRank).slice(-1)[0]
+  assert.deepEqual(reorderTask(moved, last.id, 1), moved)
+  // An unknown id leaves the list untouched.
+  assert.equal(reorderTask(tasks, 'nope', 1), tasks)
+  // Ranks are stored so the order survives a reload.
+  assert.ok(moved.every((t) => t.rank === undefined || Number.isInteger(t.rank)))
+  assert.deepEqual(reorderTask([], 'x', 1), [])
+})
+
+test('a stored rank survives the journal validator, and a bad rank is rejected', () => {
+  const data = emptyData()
+  const task = { ...makeTask({ title: 'Ordered', day: '2027-01-01' }, '2027-01-01'), rank: 20 }
+  const saved = JSON.stringify({ ...data, tasks: [task], timer: undefined, reminders: false, limitReminders: false })
+  const back = parseRecords(saved)
+  assert.equal(back.tasks[0].rank, 20)
+  const bad = JSON.stringify({ ...data, tasks: [{ ...task, rank: -5 }], timer: undefined, reminders: false, limitReminders: false })
+  assert.throws(() => parseRecords(bad), /valid Daybloom backup/)
 })

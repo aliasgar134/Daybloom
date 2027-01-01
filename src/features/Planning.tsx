@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlarmClock,
   CalendarDays,
@@ -27,6 +27,8 @@ import {
   statusLabels,
   taskStatuses,
   templates,
+  reorderTask,
+  taskRank,
   toggleDone,
   toggleSubtask,
 } from '../lib/taskEngine.ts'
@@ -40,7 +42,71 @@ const views: { id: View; label: string }[] = [
   { id: 'templates', label: 'Templates' },
 ]
 
-function TaskRow({ task }: { task: Task }) {
+type Reorder = { up: () => void; down: () => void; first: boolean; last: boolean }
+
+function BoardCard({ task }: { task: Task }) {
+  const { data, update, today } = useApp()
+  const [dragging, setDragging] = useState(false)
+  const { moveTask } = useBoard()
+  function start(e: React.DragEvent) {
+    e.dataTransfer.setData('text/daybloom-task', task.id)
+    e.dataTransfer.effectAllowed = 'move'
+    setDragging(true)
+  }
+  function finish(e: React.DragEvent, status?: (typeof taskStatuses)[number]) {
+    e.preventDefault()
+    setDragging(false)
+    const id = e.dataTransfer.getData('text/daybloom-task') || task.id
+    if (status) moveTask(data.tasks.find((t) => t.id === id) || task, status)
+  }
+  return (
+    <li
+      className={'board-card' + (dragging ? ' dragging' : '')}
+      draggable
+      onDragStart={start}
+      onDragEnd={() => setDragging(false)}
+      onDragOver={(e) => {
+        e.preventDefault()
+        e.dataTransfer.dropEffect = 'move'
+      }}
+      onDrop={(e) => finish(e)}
+    >
+      <strong>{task.title}</strong>
+      <small>
+        {task.day === today ? 'Today' : formatDate(task.day, { month: 'short', day: 'numeric' })}
+        {task.time ? ` · ${task.time}` : ''}
+      </small>
+      <div className="row">
+        {taskStatuses
+          .filter((s) => s !== effectiveStatus(task))
+          .map((s) => (
+            <Button
+              key={s}
+              tone="text"
+              className="small"
+              aria-label={`Move ${task.title} to ${statusLabels[s]}`}
+              onClick={() => update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, status: s, done: s === 'done' } : t)) }))}
+            >
+              {statusLabels[s]}
+            </Button>
+          ))}
+      </div>
+    </li>
+  )
+}
+
+// Board drag state lives in the page so a drop can be handled by a column.
+function useBoard() {
+  const { update } = useApp()
+  const moveTask = (task: Task, status: (typeof taskStatuses)[number]) =>
+    update((d) => ({
+      ...d,
+      tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, status, done: status === 'done' } : t)),
+    }))
+  return { moveTask }
+}
+
+function TaskRow({ task, reorder }: { task: Task; reorder?: Reorder }) {
   const { data, update, today, toast } = useApp()
   const progress = progressOf(task)
   const blocked = hasBlocker(data.tasks, task)
@@ -80,6 +146,28 @@ function TaskRow({ task }: { task: Task }) {
             )}
             {progress > 0 && progress < 1 && <small>{Math.round(progress * 100)}% of subtasks done</small>}
             <div className="row">
+              {reorder && (
+                <>
+                  <Button
+                    tone="text"
+                    className="small"
+                    disabled={reorder.first}
+                    aria-label={`Move ${task.title} up`}
+                    onClick={reorder.up}
+                  >
+                    ↑ Move up
+                  </Button>
+                  <Button
+                    tone="text"
+                    className="small"
+                    disabled={reorder.last}
+                    aria-label={`Move ${task.title} down`}
+                    onClick={reorder.down}
+                  >
+                    ↓ Move down
+                  </Button>
+                </>
+              )}
               <Button
                 tone="text"
                 className="small"
@@ -108,10 +196,46 @@ function TaskRow({ task }: { task: Task }) {
   )
 }
 
+type Filter = 'today' | 'upcoming' | 'overdue' | 'all' | 'pinned' | 'blocked'
+const storedKey = 'daybloom.plan.view'
+
+/** The Plan view and filter survive a reload, like Tiqo's saved views. */
+function useSavedView() {
+  const [state, setState] = useState<{ view: View; filter: Filter }>(() => {
+    try {
+      const raw = localStorage.getItem(storedKey)
+      if (raw) {
+        const parsed = JSON.parse(raw) as { view?: string; filter?: string }
+        const view = views.some((v) => v.id === parsed.view) ? (parsed.view as View) : 'list'
+        const filter = (['today', 'upcoming', 'overdue', 'all', 'pinned', 'blocked'] as const).includes(
+          parsed.filter as Filter,
+        )
+          ? (parsed.filter as Filter)
+          : 'today'
+        return { view, filter }
+      }
+    } catch {
+      /* first run */
+    }
+    return { view: 'list' as View, filter: 'today' as Filter }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(storedKey, JSON.stringify(state))
+    } catch {
+      /* storage full or blocked */
+    }
+  }, [state])
+  return [state, setState] as const
+}
+
 export function PlanningPage({ panels }: { panels?: React.ReactNode }) {
   const { data, update, today, toast, sample } = useApp()
-  const [view, setView] = useState<View>('list')
-  const [filter, setFilter] = useState<'today' | 'upcoming' | 'overdue' | 'all' | 'pinned' | 'blocked'>('today')
+  const [saved, setSaved] = useSavedView()
+  const view = saved.view
+  const filter = saved.filter
+  const setView = (next: View) => setSaved({ view: next, filter })
+  const setFilter = (next: Filter) => setSaved({ view, filter: next })
   const [quick, setQuick] = useState('')
   const lists = useMemo(() => smartLists(data, today), [data, today])
   const open = data.tasks.filter((t) => !t.done)
@@ -127,6 +251,23 @@ export function PlanningPage({ panels }: { panels?: React.ReactNode }) {
             : filter === 'blocked'
               ? lists.blocked
               : open
+
+  // Sections keep their first appearance order; inside a section the rank,
+  // day and time decide, matching the keyboard reorder.
+  function grouped(tasks: Task[]) {
+    const map = new Map<string, Task[]>()
+    for (const t of tasks.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned) || taskRank(a, b))) {
+      const key = t.section || 'No section'
+      const list = map.get(key) ?? []
+      list.push(t)
+      map.set(key, list)
+    }
+    return [...map.entries()]
+  }
+  function reorder(id: string, direction: -1 | 1) {
+    if (sample) return toast('Sample space is read-only.')
+    update((d) => ({ ...d, tasks: reorderTask(d.tasks, id, direction) }))
+  }
 
   function addQuick() {
     const parsed = quickParse(quick, today)
@@ -219,14 +360,29 @@ export function PlanningPage({ panels }: { panels?: React.ReactNode }) {
               <p>Type a task above, or open Templates to add a ready-made routine.</p>
             </section>
           ) : (
-            <ul className="task-list">
-              {visible
-                .slice()
-                .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.day.localeCompare(b.day) || (a.time || '99:99').localeCompare(b.time || '99:99'))
-                .map((t) => (
-                  <TaskRow key={t.id} task={t} />
-                ))}
-            </ul>
+            grouped(visible).map(([section, items]) => (
+              <section key={section} className="task-section">
+                {section !== 'No section' && (
+                  <h3 className="section-title">
+                    {section} <small>{items.length}</small>
+                  </h3>
+                )}
+                <ul className="task-list">
+                  {items.map((t, i) => (
+                    <TaskRow
+                      key={t.id}
+                      task={t}
+                      reorder={{
+                        up: () => reorder(t.id, -1),
+                        down: () => reorder(t.id, 1),
+                        first: i === 0,
+                        last: i === items.length - 1,
+                      }}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))
           )}
         </>
       )}
@@ -236,28 +392,26 @@ export function PlanningPage({ panels }: { panels?: React.ReactNode }) {
           {taskStatuses.map((status) => {
             const column = open.filter((t) => effectiveStatus(t) === status)
             return (
-              <section key={status} className="board-col card">
+              <section
+                key={status}
+                className="board-col card"
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'move'
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  const id = e.dataTransfer.getData('text/daybloom-task')
+                  const found = open.find((t) => t.id === id)
+                  if (found) moveTask(found, status)
+                }}
+              >
                 <h3>
                   <Columns3 size={15} /> {statusLabels[status]} <small>{column.length}</small>
                 </h3>
                 <ul>
                   {column.map((t) => (
-                    <li key={t.id} className="board-card">
-                      <strong>{t.title}</strong>
-                      <small>
-                        {t.day === today ? 'Today' : formatDate(t.day, { month: 'short', day: 'numeric' })}
-                        {t.time ? ` · ${t.time}` : ''}
-                      </small>
-                      <div className="row">
-                        {taskStatuses
-                          .filter((s) => s !== effectiveStatus(t))
-                          .map((s) => (
-                            <Button key={s} tone="text" className="small" onClick={() => moveTask(t, s)}>
-                              {statusLabels[s]}
-                            </Button>
-                          ))}
-                      </div>
-                    </li>
+                    <BoardCard key={t.id} task={t} />
                   ))}
                 </ul>
               </section>

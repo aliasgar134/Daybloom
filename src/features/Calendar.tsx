@@ -18,6 +18,7 @@ import { dateOf, formatDate, labelDay } from '../lib/dates.ts'
 import { dailyHabits, everyDay, monthCells, monthShift, weekdays } from '../lib/growth.ts'
 import { repeatNames } from '../lib/repetition.ts'
 import { TaskRow } from './Tasks.tsx'
+import { CalendarExportButton } from './CalendarImport.tsx'
 // Recurring series touch more than one day. This card shows the next few
 // occurrences of each series so a repeating task can be checked against the
 // calendar without opening every day.
@@ -205,10 +206,16 @@ export function CalendarPage() {
           <h1>Calendar</h1>
           <p>Tasks and daily notes</p>
         </div>
-        <Button onClick={add}>
-          <Plus size={17} />
-          Add task
-        </Button>
+        <div className="row-actions-inline">
+          <Button tone="soft" onClick={() => open({ kind: 'calendarImport' })}>
+            Import .ics
+          </Button>
+          <CalendarExportButton />
+          <Button onClick={add}>
+            <Plus size={17} />
+            Add task
+          </Button>
+        </div>
       </header>
       <div className="segmented" role="tablist" aria-label="Calendar views">
         {(

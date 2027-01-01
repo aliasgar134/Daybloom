@@ -62,6 +62,38 @@ export function smartLists(data: Data, today: string) {
   }
   return lists
 }
+/**
+ * Moves one task's order within its section. Order is stored as a `rank`
+ * number so a keyboard reorder survives a reload without rewriting every row.
+ * Tiqo's drag reorder has the same keyboard route (move up / move down).
+ */
+export function reorderTask(tasks: Task[], id: string, direction: -1 | 1): Task[] {
+  const target = tasks.find((t) => t.id === id)
+  if (!target) return tasks
+  const group = tasks
+    .filter((t) => (t.section || '') === (target.section || ''))
+    .sort(taskRank)
+  const index = group.findIndex((t) => t.id === id)
+  const swap = index + direction
+  if (index < 0 || swap < 0 || swap >= group.length) return tasks
+  // Rewrite the ranks of the whole group in steps of ten so there is always a
+  // gap between neighbouring tasks.
+  const order = [...group]
+  ;[order[index], order[swap]] = [order[swap], order[index]]
+  const ranks = new Map(order.map((t, i) => [t.id, (i + 1) * 10]))
+  return tasks.map((t) => (ranks.has(t.id) ? { ...t, rank: ranks.get(t.id) } : t))
+}
+/** The sort used for a section: explicit rank first, then day, time and priority. */
+export function taskRank(a: Task, b: Task) {
+  const ra = a.rank ?? Number.MAX_SAFE_INTEGER
+  const rb = b.rank ?? Number.MAX_SAFE_INTEGER
+  return (
+    ra - rb ||
+    a.day.localeCompare(b.day) ||
+    (a.time || '99:99').localeCompare(b.time || '99:99') ||
+    Number(b.important) - Number(a.important)
+  )
+}
 export function sectionsOf(tasks: Task[]) {
   const sections = new Map<string, number>()
   for (const t of tasks) {

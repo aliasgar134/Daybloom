@@ -123,7 +123,8 @@ function validTask(t: Task) {
     (t.pinned === undefined || typeof t.pinned === 'boolean') &&
     (t.subjectId === undefined || str(t.subjectId, 100)) &&
     (t.reminder === undefined || validTime(t.reminder)) &&
-    (t.template === undefined || typeof t.template === 'boolean')
+    (t.template === undefined || typeof t.template === 'boolean') &&
+    (t.rank === undefined || int(t.rank, 0, 1000000))
   )
 }
 function validSession(s: Session) {

@@ -2087,3 +2087,89 @@ html.reduce-motion .skeleton {
   .swatch { transition: none; }
   .swatch:active { transform: none; }
 }
+
+/* --- Calendar import preview (Tiqo's ics import) -------------------------- */
+.import-preview { border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.import-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.import-list li { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft, #efeaff); }
+.import-list strong { font-size: 0.9rem; }
+.import-list small { opacity: 0.75; }
+.inline-field { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.inline-field input { width: 68px; }
+
+/* --- Rendered notes (Tiqo note_html port) --------------------------------- */
+.note-preview {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  max-height: 460px;
+  overflow-y: auto;
+  background: var(--paper, #fff);
+}
+.note-render { display: flex; flex-direction: column; gap: 8px; line-height: 1.55; }
+.note-render p { margin: 0; }
+.note-render .md-heading { font-weight: 700; line-height: 1.3; }
+.note-render .md-h1 { font-size: 1.35rem; }
+.note-render .md-h2 { font-size: 1.16rem; }
+.note-render .md-h3 { font-size: 1.02rem; }
+.note-render .md-h4 { font-size: 0.94rem; }
+.note-render ul, .note-render ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 3px; }
+.note-render .md-tasks { list-style: none; padding-left: 0; }
+.note-render code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: var(--accent-soft, #efeaff); padding: 1px 5px; border-radius: 5px; }
+.note-render .md-code { background: var(--paper, #fff); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; overflow-x: auto; }
+.note-render .md-code code { background: none; padding: 0; }
+.note-render mark { background: #ffe98a; color: inherit; border-radius: 4px; padding: 0.05em 0.18em; }
+.note-render mark.gap { background: #eef0f6; border-bottom: 1.5px solid #8b8fa3; border-radius: 3px 3px 0 0; padding: 0 0.3em; }
+.note-render .md-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--border); color: inherit; }
+.note-render .md-quote.callout { border-left-width: 4px; border-radius: 10px; background: var(--accent-soft, #efeaff); display: flex; flex-direction: column; gap: 4px; }
+.note-render .callout-kind { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; opacity: 0.7; }
+.note-render .callout-tip, .note-render .callout-success { background: #e7f6ec; border-left-color: #2fa36b; }
+.note-render .callout-warning, .note-render .callout-caution { background: #fdf1e0; border-left-color: #e08a3c; }
+.note-render .callout-danger, .note-render .callout-bug { background: #fdeaea; border-left-color: #d64545; }
+.note-render .callout-question, .note-render .callout-example { background: #eaf1fd; border-left-color: #3b7ddd; }
+.note-render .md-table-wrap { overflow-x: auto; }
+.note-render table { border-collapse: collapse; min-width: 60%; }
+.note-render th, .note-render td { border: 1px solid var(--border); padding: 5px 9px; text-align: left; }
+.note-render th { font-weight: 600; background: var(--accent-soft, #efeaff); }
+.note-render hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.wikilink {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, #7c5cff);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wikilink.missing { color: var(--muted, #6b6580); text-decoration-style: dashed; }
+.wikilink:focus-visible { outline: 2px solid var(--ink, #2d2640); outline-offset: 2px; border-radius: 4px; }
+.note-embed {
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.note-embed:hover { background: var(--accent-soft, #efeaff); }
+.note-outline { display: flex; flex-wrap: wrap; gap: 6px; }
+.outline-item { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft, #efeaff); }
+.outline-item.lvl-2 { opacity: 0.85; }
+.outline-item.lvl-3, .outline-item.lvl-4 { opacity: 0.7; }
+.backlink-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.editor-modes { max-width: 220px; }
+@media (prefers-reduced-motion: reduce) { .note-render * { scroll-behavior: auto; } }
+
+/* --- Plan sections and drag feedback -------------------------------------- */
+.task-section { display: flex; flex-direction: column; gap: 6px; }
+.task-section .section-title { display: flex; align-items: center; gap: 6px; }
+.board-card { cursor: grab; transition: box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease; }
+.board-card.dragging { opacity: 0.55; transform: rotate(-1deg); box-shadow: 0 10px 24px rgba(45, 38, 64, 0.18); cursor: grabbing; }
+.board-col.card:has(.board-card.dragging) { outline: 1px dashed var(--border); }
+@media (prefers-reduced-motion: reduce) {
+  .board-card { transition: none; }
+  .board-card.dragging { transform: none; }
+}

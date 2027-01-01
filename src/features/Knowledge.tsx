@@ -6,6 +6,8 @@ import { newId } from '../lib/model.ts'
 import { localDate, offset, formatDate } from '../lib/dates.ts'
 import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
 import { CanvasBoardPanel } from './Canvas.tsx'
+import { NoteBody } from './NoteRender.tsx'
+import { backlinkIndex, noteTitleLinks, outlineOf, uniqueTitle } from '../lib/noteHtml.ts'
 
 export function noteExcerpt(note: Note, n = 90) {
   return note.body.replace(/\s+/g, ' ').slice(0, n)
@@ -67,6 +69,7 @@ export function backlinks(notes: Note[], title: string) {
   const needle = '[[' + title + ']]'
   return notes.filter((n) => n.body.includes(needle))
 }
+export { backlinkIndex, outlineOf }
 
 type View = 'notes' | 'cards' | 'graph' | 'canvas'
 
@@ -96,6 +99,7 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
     })
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated))
 
+  const backlinkMap = useMemo(() => backlinkIndex(notes), [notes])
   const due = dueCards(cards, today)
   const currentReview = due[0]
 
@@ -138,6 +142,20 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
     update((d) => (d.life ? { ...d, life: { ...d.life, flashcards: [...d.life.flashcards, ...fresh] } } : d))
     setView('cards')
     toast(`${fresh.length} card${fresh.length > 1 ? 's' : ''} added`)
+  }
+  function linkCount(title: string) {
+    return backlinkMap.get(title)?.length ?? 0
+  }
+  // Opening a [[Note]] link: go to the note if it exists, otherwise offer to
+  // create it with that title.
+  function openTitle(title: string, from?: Note) {
+    const target = notes.find((n) => n.title === title)
+    if (target) {
+      setEditing(target)
+      return
+    }
+    setEditing({ ...blank(), title: uniqueTitle(title, notes.map((n) => n.title)), body: '', folder: from?.folder ?? blank().folder })
+    toast(`New note “${title}”`)
   }
   function grade(g: 0 | 1 | 2 | 3) {
     if (!currentReview) return
@@ -239,7 +257,7 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
                           <Tag size={11} /> {t}
                         </span>
                       ))}
-                      {backlinks(notes, n.title).length > 0 && <small>{backlinks(notes, n.title).length} backlink(s)</small>}
+                      {linkCount(n.title) > 0 && <small>{linkCount(n.title)} backlink{linkCount(n.title) > 1 ? 's' : ''}</small>}
                     </div>
                   </li>
                 ))}
@@ -320,10 +338,13 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
 
       {editing && (
         <NoteEditor
+          key={editing.id}
           note={editing}
           existing={notes}
           folders={folders}
+          backlinks={backlinkMap.get(editing.title) ?? []}
           onChange={setEditing}
+          onOpenTitle={(title) => openTitle(title, editing)}
           onSave={saveNote}
           onDelete={removeNote}
           onMakeCards={makeCards}
@@ -338,7 +359,9 @@ function NoteEditor({
   note,
   existing,
   folders,
+  backlinks: back,
   onChange,
+  onOpenTitle,
   onSave,
   onDelete,
   onMakeCards,
@@ -347,14 +370,19 @@ function NoteEditor({
   note: Note
   existing: Note[]
   folders: string[]
+  backlinks: { id: string; title: string }[]
   onChange: (n: Note) => void
+  onOpenTitle: (title: string) => void
   onSave: (n: Note) => void
   onDelete: (id: string) => void
   onMakeCards: (n: Note) => void
   onClose: () => void
 }) {
   const [tagText, setTagText] = useState(note.tags.join(', '))
-  const links = noteLinks(note.body)
+  const [mode, setMode] = useState<'write' | 'preview'>('write')
+  const links = noteTitleLinks(note.body)
+  const headings = useMemo(() => outlineOf(note.body), [note.body])
+  const titles = useMemo(() => existing.map((n) => n.title).filter(Boolean), [existing])
   return (
     <div className="editor-panel card" role="dialog" aria-label="Note editor">
       <div className="spread">
@@ -390,13 +418,47 @@ function NoteEditor({
           }}
         />
       </div>
-      <textarea
-        value={note.body}
-        rows={12}
-        placeholder={'Write freely. Use [[Note title]] to link, # heading for sections, and "Term :: definition" for cards.'}
-        aria-label="Note body"
-        onChange={(e) => onChange({ ...note, body: e.target.value })}
-      />
+      <div className="segmented editor-modes" role="tablist" aria-label="Editor mode">
+        <button role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'on' : ''} onClick={() => setMode('write')}>
+          Write
+        </button>
+        <button role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')}>
+          Preview
+        </button>
+      </div>
+      {mode === 'write' ? (
+        <textarea
+          value={note.body}
+          rows={12}
+          placeholder={'Write freely. Use [[Note title]] to link, # heading for sections, > [!tip] for callouts, | a | b | for tables and "Term :: definition" for cards.'}
+          aria-label="Note body"
+          onChange={(e) => onChange({ ...note, body: e.target.value })}
+        />
+      ) : (
+        <div className="note-preview" aria-label="Note preview" role="region">
+          <NoteBody body={note.body} titles={titles} onOpen={(t) => onOpenTitle(t)} />
+        </div>
+      )}
+      {headings.length > 0 && (
+        <nav className="note-outline" aria-label="Note outline">
+          {headings.map((h) => (
+            <span key={h.line} className={'outline-item lvl-' + h.level}>
+              {h.text}
+            </span>
+          ))}
+        </nav>
+      )}
+      {back.length > 0 && (
+        <p className="hint small backlink-line">
+          Linked from:{' '}
+          {back.map((b, i) => (
+            <button key={b.id} type="button" className="wikilink" onClick={() => onOpenTitle(b.title)}>
+              {b.title}
+              {i < back.length - 1 ? ', ' : ''}
+            </button>
+          ))}
+        </p>
+      )}
       {links.length > 0 && (
         <p className="hint small">
           Links: {links.map((l) => (existing.some((n) => n.title === l) ? `✓ ${l}` : `◦ ${l}`)).join(', ')}

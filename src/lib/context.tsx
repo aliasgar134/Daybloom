@@ -77,6 +77,7 @@ export type Panel =
   | { kind: 'settings'; section?: 'goals' | 'data' | 'profile' }
   | { kind: 'inbox' | 'access' | 'welcome' | 'start' | 'timerDone' | 'reset' | 'about' | 'legal' }
   | { kind: 'import'; records: Data }
+  | { kind: 'calendarImport' }
 type Toast = { text: string; undo?: () => void }
 type Change = (fn: (d: Data) => Data) => void
 type ScreenStart = { date: string; week: boolean }

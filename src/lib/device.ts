@@ -113,6 +113,10 @@ export function exportBackup(data: Data) {
   if (device) device.saveFile(json)
   else download(json, 'Daybloom-' + localDate() + '.json', 'application/json')
 }
+export function exportCalendar(ics: string) {
+  if (device) device.saveFile(ics)
+  else download(ics, 'Daybloom-' + localDate() + '.ics', 'text/calendar;charset=utf-8')
+}
 export function exportLedger(csv: string) {
   if (device?.saveTally) device.saveTally(csv)
   else download(csv, 'Tally-' + localDate() + '.csv', 'text/csv;charset=utf-8')

@@ -39,6 +39,7 @@ import {
 import { device } from './lib/device.ts'
 import { Wallet, LayoutGrid, Utensils, Sprout, Flag } from 'lucide-react'
 import { HabitsPage, HabitSheet, HabitLogSheet } from './features/Habits.tsx'
+import { CalendarImportSheet } from './features/CalendarImport.tsx'
 import { HabitStatsSheet } from './features/HabitStats.tsx'
 import { CalendarPage, NoteSheet } from './features/Calendar.tsx'
 import { YearPage, PlanSheet, ReviewSheet } from './features/Year.tsx'
@@ -509,6 +510,8 @@ function Panels({ panel, today }: { panel: Panel; today: string }) {
       return <HabitLogSheet {...panel} />
     case 'habitStats':
       return <HabitStatsSheet habit={panel.habit} day={panel.day ?? today} />
+    case 'calendarImport':
+      return <CalendarImportSheet />
     case 'plan':
       return <PlanSheet {...panel} />
     case 'review':
