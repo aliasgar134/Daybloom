@@ -1,0 +1,197 @@
+# Feature parity and gap register
+
+This file is the honest status of every capability that was looked at, against
+four upstream projects and the requirements of the brief. Nothing here is
+marked *tested* unless it was executed in this environment.
+
+## Status vocabulary
+
+| Status | Meaning |
+| --- | --- |
+| **tested** | Ran in this sandbox against real code and passed (unit tests or a jsdom render of the built app). |
+| **implemented** | Code exists, type-checks and is wired into the UI, but no browser or device ran it here. |
+| **platform-limited** | Code exists but an Android API, permission or vendor app decides whether it can work. |
+| **in-progress** | Partly wired; the listed part is missing. |
+| **missing** | Not attempted. |
+| **N/A** | Deliberately excluded (gym-only, unsafe, or against the brief). |
+
+## Verification actually performed in this environment
+
+| Check | How | Result |
+| --- | --- | --- |
+| Type check | `npx tsc --noEmit` | clean |
+| Unit tests | `npm test` (node `--experimental-strip-types --test`) | **70 pass / 0 fail** (assistant 9, life 13, domain 11, food 5, growth 4, money 4, repetition 3, expanded 5, plus the rest) |
+| Production build | `npm run build` | succeeds; `dist/notices.txt`, `dist/sw.js` regenerated |
+| Render all 19 pages | jsdom + a vite `--ssr` build of `<App/>` | every page rendered, 15k–42k characters of DOM each |
+| Content probes | string assertions on rendered HTML | plan, sleep, knowledge, recovery, skin, life, focus, bloom contain their expected copy |
+| Real client interaction | vite lib IIFE build in jsdom driving the Bloom capture bar | typed "2 rotis and dal", saw review panel + 2 clarifying questions, **Save** wrote 3 records, **Undo** restored, localStorage journal at **version 2** |
+| Android Java | — | **never compiled** (`javac`, `adb`, `ANDROID_HOME` absent) |
+| APK / device | — | **not built, not installed, not run** |
+| Playwright e2e | `tests/*.spec.ts` | **not run**: no Chromium in this sandbox (`npx playwright install chromium` exits 1) |
+
+Consequence: every row below that depends on Android is at best
+*implemented*, never *tested*.
+
+## Assistant (single voice/text front door)
+
+| Requirement | Upstream reference | Status | Where |
+| --- | --- | --- | --- |
+| Single capture bar on every page (text + optional dictation) | Tiqo command palette, Streak quick add | implemented | `src/features/BloomCapture.tsx`, mounted in `App.tsx` |
+| Full transcript retained, versioned | — | implemented (unit-tested in `tests/assistant.test.ts`) | `life.ts` `Transcript`, `lifeVersion = 2` |
+| Structured extraction (`ParsedPlan`) | Tiqo natural-language tasks | tested (unit) | `src/lib/assistantBrain.ts` `parsePlan` |
+| Deterministic arithmetic, dates, units | — | tested (unit) | `normalizeNumbers`, `resolvePlan`, `nutrition.ts` |
+| Review before saving, per-item | Tiqo/Streak drafts | implemented + exercised in jsdom | `BloomCapture.tsx` review panel |
+| Undo of a saved batch | — | exercised in jsdom (`Undo` restored 3 records) | `undoReceipts` in `assistantBrain.ts` |
+| No duplicate records when applied twice | — | tested (unit): content-derived `stableId` receipts | `assistantBrain.ts` |
+| Clarifying questions only when crucial | — | exercised in jsdom: "2 rotis and dal" asked how much roti and how much dal | `BloomCapture.tsx` |
+| No invented meals/expenses/times/facts | — | unit-tested: unknown food is skipped, never guessed | `resolvePlan` `skipped` |
+| Voice input | Tiqo local STT | **missing** | needs an on-device speech engine; nothing ships offline here |
+| Optional local LLM with consent/checksum/RAM check | Tiqo local AI | **missing** | not shipped; the rules engine is the default and needs no model |
+| No cloud chat, no API key, no silent download | — | implemented (no `fetch` in `src/lib`) | `assistant.ts`, `assistantBrain.ts` |
+
+## Records and migration
+
+| Item | Status | Where |
+| --- | --- | --- |
+| `Data.version = 2`, `Data.life` optional, v1 data still parses | tested (`tests/domain.test.ts`, `tests/life.test.ts`) | `src/lib/model.ts`, `src/lib/records.ts` |
+| Every new record type has a validator before it is stored | tested | `validNote`, `validCard`, `validSubject`, `validTopic`, `validExam`, `validSlot`, `validStudy`, `validStages`, `validSleep`, `validSkin`, `validRecovery`, `validWearables`, `validBlock`, `validLife`, `validMetric`, `validMetricValue`, `validReceipt`, `validParsed`, `validTranscript`, `validSettings`, `validLifeData` |
+| Unknown fields in a v1 backup are preserved | implemented | `records.ts` parse path |
+| Sample space and personal space stay separate | tested | `records.ts`, `context.tsx` |
+
+## Habits (from Streak)
+
+| Upstream behaviour | Status | Where |
+| --- | --- | --- |
+| Flexible schedule: every N days / weeks / months | implemented (type-checked) | `Habit.schedule`, `isScheduled` in `growth.ts`, controls in `HabitSheet` |
+| Rest days, pause/resume, archive | implemented | `mark`, `togglePause`, `archived` |
+| Goal value + history per habit | implemented | `HabitGoalControl`, `goalOn`/`setGoal` |
+| Streak + completion statistics | tested (unit) | `habitStats`, `tests/growth.test.ts` |
+| Habit reminder with snooze (5/10/15 min) | platform-limited | `device.ts` `habitReminderOccurrences`, `ReminderReceiver.java` (uncompiled) |
+| Year heatmap, 4-week view | implemented | `HabitsPage` |
+
+## Tasks (from Tiqo)
+
+| Upstream behaviour | Status | Where |
+| --- | --- | --- |
+| Quick-add token parsing ("Study at 10:00 on 2027-01-02") | tested (unit + jsdom) | `quickParse` in `taskEngine.ts` |
+| Statuses todo/doing/waiting/done | implemented | `taskStatuses`, `effectiveStatus` |
+| Subtasks with own progress | implemented | `toggleSubtask`, `progressOf` |
+| Dependencies / blockers | implemented | `blockers`, `hasBlocker` |
+| Eisenhower matrix | implemented (unit-tested `quadrantOf`) | `quadrantOf`, Matrix view in `Planning.tsx` |
+| Kanban board, list, timeline views | implemented | `Planning.tsx` |
+| Templates | implemented (unit `applyTemplate`) | `templates` in `taskEngine.ts` |
+| Smart lists | implemented | `smartLists` |
+| Repeating series with editable individual dates | tested | `expandSeries`, `repetition.ts` |
+| Task detail with time, energy, notes | implemented | `Tasks.tsx` |
+
+## Knowledge, study and notes (from Tiqo)
+
+| Upstream behaviour | Status | Where |
+| --- | --- | --- |
+| Markdown notes with folders | implemented | `noteFolders`, `Knowledge.tsx` |
+| `[[wiki links]]` and backlinks | implemented (unit `backlinks`) | `noteLinks`, `backlinks` |
+| Gap-fill flashcards generated from a note | implemented (unit) | `cardsFromBody` |
+| Spaced repetition scheduling | tested (unit) | `reviewCard`, `dueCards`, `repetition.ts` |
+| Subjects, topics, exams, timetable | implemented | `Study.tsx`, `freshStudy` |
+| Grades and study sessions | implemented | `StudyState` |
+| Note graph / canvas | **missing** | Tiqo's canvas and graph are not ported |
+| EPUB / PDF reader | **missing** | would need a bundled reader |
+| Obsidian / Notion import | **missing** | |
+| Lecture player | **missing** | Tiqo lists it as not done upstream either |
+
+## Nutrition (from GymMane, non-gym parts only)
+
+| Upstream behaviour | Status | Where |
+| --- | --- | --- |
+| USDA FoodData Central SR Legacy search offline (7,448 foods) | tested (unit) | `src/lib/food.ts`, `tests/food.test.ts` |
+| Portion/unit parsing ("2 rotis", "1 katori", grams) | tested (unit) | `nutrition.ts` `parseFoodItems`, `gramMultiplier` |
+| Indian dish aliases | tested | `indianAliases`, `resolveAlias` |
+| Meal model (breakfast/lunch/snack/dinner), per-day diary | implemented | `Food.tsx` |
+| Macros and micronutrients, partial totals | tested | `food.test.ts` |
+| Energy needs estimate, optional, no target for under-19 | implemented | `NutritionProfileSheet` |
+| Recipes from logged ingredients | implemented | `RecipeSheet` |
+| Meal plan suggestions | implemented | `suggestMeals`, `planWeek` |
+| Gym programmes, workout generators, body-art | **N/A** | excluded by the brief; no GymMane gym code was used |
+| Weight-loss/calorie-restriction coaching | **N/A** | excluded: unsafe framing |
+
+## Sleep, energy and schedule
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| Sleep log with stages (as reported by a device) | implemented | `SleepRecord`, `sleepMinutes`, `nightOf` |
+| Night window: 18:00 the day before to noon | implemented | `HealthWindow.java`, `maintenance.ts` |
+| Regularity and duration insights | tested (unit) | `sleepInsights`, `tests/life.test.ts` |
+| Suggested bedtime from wake time | tested | `suggestedBedtime` |
+| 7–9 hour reference with its source | implemented (copy) | `sleepGuidance` |
+| Day plan with sleep/focus/meal blocks | implemented | `TimeBlock`, `Planning.tsx` |
+| Device sleep time drives "energy" scheduling | implemented | `Health` sleep feeds the Today planner |
+| Clinical sleep diagnosis | **N/A** | never claimed anywhere in the copy |
+
+## Recovery (digital wellbeing, from curbox)
+
+| Upstream behaviour | Status | Where |
+| --- | --- | --- |
+| App limits (already in Daybloom) kept and extended | implemented | `limits.ts`, `Limits.tsx` |
+| Urge wave logging with intensity over time | tested (unit `urgeWaves`) | `Recovery.tsx`, `maintenance.ts` |
+| Coping plans and strategies | implemented | `CopingPlan`, `urgeStrategies` |
+| Private-by-design view | implemented | `Recovery.tsx` privacy card |
+| Anti-uninstall / device-admin / accessibility trickery | **N/A** | excluded by the brief and by policy |
+| NFC tag flow | **N/A** | not ported; needs hardware |
+| Screen-time enforcement against other apps | platform-limited | Daybloom can only notify and pause itself; Android decides the rest |
+| Any diagnosis claim | **N/A** | copy is educational only, `recoveryEducation` |
+
+## Skincare
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| Skin type, concerns, product inventory | implemented | `Skin.tsx`, `SkinState` |
+| Morning/evening routine check-off | implemented | `SkinRoutine` |
+| 14-day trend | tested (unit `skinTimeline`) | `maintenance.ts` |
+| Education cards, gentle and non-diagnostic | implemented | `skincareGuide` |
+| Severe/painful/scarring → see a dermatologist | implemented (copy) | `Skin.tsx` |
+| Any diagnosis from a photo | **N/A** | no image analysis exists |
+
+## Wearables and health data
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| HONOR Watch via HONOR Health → Health Connect | platform-limited | `Wearables.tsx`, `HealthReader.java` (uncompiled, untested on device) |
+| Redmi Watch / Mi Fitness via Health Connect | platform-limited | same |
+| Health Connect metric reads: steps, sleep, hydration, heart rate, resting HR, HRV, SpO₂, active/total calories, distance, exercise | platform-limited | `HealthReader.Metric`; permission strings verified against Android docs, the Java is uncompiled |
+| Only granted permissions are read; missing metrics are absent, never zero | implemented | per-metric `allowed()` checks; `HealthImport` "No readings found" rather than zeros |
+| CSV/JSON export import with source + day kept | tested (unit `csvToWearableRecords`) | `healthCsv.ts` |
+| Paired Bluetooth, credential interception, watch unpairing | **N/A** | never attempted |
+| Watch estimates presented as clinical facts | **N/A** | labels say "vendor estimate"; `stress` is named as such |
+| 30-day history window | platform-limited | `HealthWindow` refuses older dates; Health Connect blocks >30 days without extra permission |
+
+## Focus Mode
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| Session timer with pause/resume, task link | implemented | `Focus.tsx`, `FocusPage` |
+| Locked focus view that dims the app | implemented | `FocusPage` overlay |
+| Safe recovery: back gesture always works, emergency dialling untouched | implemented | documented in `HANDOFF.md`; the overlay is a web overlay, not a device lock |
+| Never hides the app, never uses accessibility/device-admin to block other apps | **N/A** | explicitly not done |
+| Promising total phone lockdown | **N/A** | copy states the boundary |
+
+## 2027 life plan
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| Year areas, quarterly milestones, check-ins | implemented | `Plan2027.tsx`, `LifeState` |
+| Habit streak roll-up, month and quarter views | implemented | `Plan2027Page` |
+| Calendar of tasks and notes | implemented | `Calendar.tsx` |
+| Optional local metrics with manual or assistant source | implemented | `MetricDef`, `MetricValue` |
+| Life settings: accent, text size, reduced motion, module visibility | implemented (type-checked) | `Settings.tsx` "Look & modules", `App.tsx` effect |
+
+## Privacy, data and platform
+
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| Offline-first, no account, no analytics, no paid API | implemented | the APK has **no INTERNET permission**; `src/lib` makes no network call |
+| Private log encryption (PBKDF2-SHA-256 + AES-256-GCM) | implemented | pre-existing `private.ts`, untouched |
+| Backups: readable JSON, preview + confirm before replace | implemented | `Settings.tsx` |
+| Legal notices in-app | implemented | `LegalSheet` in `Settings.tsx` |
+| GPL-3.0-only licence file and `package.json` field | done | `LICENSE`, `package.json` |
+| Low-RAM (2–3 GB) behaviour | implemented | no images above 460 px, no animation library, lists are plain DOM |
+| Separate release signing key handling | documented | keys stay outside the repo, see `HANDOFF.md` |

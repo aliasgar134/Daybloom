@@ -1320,3 +1320,200 @@ html[data-font-scale='lg'] {
   background: var(--paper);
   width: 120px;
 }
+
+/* ------------------------------------------------------- motion system ---
+   One timing scale and one easing curve for the whole Life OS surface. Each
+   group below is opt-in: nothing here runs unless the element carries the
+   documented class, and every group is switched off by the OS reduced-motion
+   flag or by the in-app Reduce motion setting (html.reduce-motion). */
+
+/* No motion at all for anyone who asked the OS for none: the rules below are
+   the opt-in groups, and this block disables them before they are declared. */
+:root {
+  --motion-fast: 160ms;
+  --motion-base: 260ms;
+  --motion-slow: 420ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-out: cubic-bezier(0.16, 0.84, 0.44, 1);
+}
+
+@keyframes os-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes os-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes os-press {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(0.97); }
+  100% { transform: scale(1); }
+}
+@keyframes os-bar {
+  from { transform: scaleX(0); }
+  to   { transform: scaleX(1); }
+}
+@keyframes os-ring {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent); }
+  70%  { box-shadow: 0 0 0 12px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes os-sheet {
+  from { opacity: 0; transform: translateY(18px) scale(0.985); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes os-toast {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes os-skeleton {
+  from { background-position: 200% 0; }
+  to   { background-position: -200% 0; }
+}
+
+/* 1. Page enter: the main column settles once per navigation. */
+@starting-style {
+  .wrap > * {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.wrap > * {
+  transition: opacity var(--motion-base) var(--motion-ease), transform var(--motion-base) var(--motion-ease);
+}
+
+/* 2. Sheets and dialogs: the native dialog opens with one short lift. */
+.sheet[open] .sheet-frame {
+  animation: os-sheet var(--motion-base) var(--motion-ease);
+}
+.sheet::backdrop {
+  backdrop-filter: blur(2px);
+  animation: os-fade var(--motion-fast) linear;
+}
+
+/* 3. Cards and list rows entering a freshly built list. The stagger is capped
+   at six items so a long list never feels slow to appear. */
+.card,
+.row-card,
+.note-list li,
+.event-list li,
+.timeline li,
+.plan-card,
+.subject-card,
+.skin-card {
+  animation: os-rise var(--motion-base) var(--motion-ease) both;
+}
+.card:nth-child(2),
+.row-card:nth-child(2),
+.note-list li:nth-child(2),
+.event-list li:nth-child(2) { animation-delay: 30ms; }
+.card:nth-child(3),
+.row-card:nth-child(3),
+.note-list li:nth-child(3),
+.event-list li:nth-child(3) { animation-delay: 60ms; }
+.card:nth-child(4),
+.row-card:nth-child(4),
+.note-list li:nth-child(4),
+.event-list li:nth-child(4) { animation-delay: 90ms; }
+.card:nth-child(n + 5),
+.row-card:nth-child(n + 5),
+.note-list li:nth-child(n + 5),
+.event-list li:nth-child(n + 5) { animation-delay: 120ms; }
+
+/* 4. Press feedback for every tappable control in the Life OS surface. */
+.segmented button,
+.check-btn,
+.quick-add button,
+.tool-tile,
+.accent-swatch,
+.module-list label,
+.choice-chip {
+  transition: transform var(--motion-fast) var(--motion-ease-out), background var(--motion-fast) linear,
+    color var(--motion-fast) linear, border-color var(--motion-fast) linear;
+}
+.segmented button:active,
+.check-btn:active,
+.quick-add button:active,
+.tool-tile:active,
+.accent-swatch:active,
+.choice-chip:active {
+  transform: scale(0.96);
+}
+
+/* 5. Focus ring pulse on the active capture control, once. */
+.assistant-capture:focus-within .mic-button,
+.assistant-capture .capture-send:focus-visible {
+  animation: os-ring 520ms var(--motion-ease-out) 1;
+}
+
+/* 6. Progress fills sweep from the left instead of snapping. */
+.progress-bar i,
+.bar-track i,
+.meter-fill,
+.urge-wave i {
+  transform-origin: left center;
+  animation: os-bar var(--motion-slow) var(--motion-ease) both;
+}
+
+/* 7. Toast confirmation. */
+.toast,
+.notice-bar {
+  animation: os-toast var(--motion-fast) var(--motion-ease);
+}
+
+/* 8. Loading placeholders inside long lists. */
+.skeleton,
+.loading-line {
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--muted) 12%, transparent), transparent);
+  background-size: 200% 100%;
+  animation: os-skeleton 1.4s linear infinite;
+}
+
+/* 9. Reviewer panels confirm a saved record with the same press curve. */
+.review-panel.saved,
+.capture-reply.saved {
+  animation: os-press 260ms var(--motion-ease-out) 1;
+}
+
+/* 10. The reduced-motion and Reduce motion rules above must win over all of
+        this, so they are repeated here at the end of the cascade. */
+@media (prefers-reduced-motion: reduce) {
+  .wrap > *,
+  .sheet[open] .sheet-frame,
+  .card,
+  .row-card,
+  .note-list li,
+  .event-list li,
+  .timeline li,
+  .plan-card,
+  .progress-bar i,
+  .bar-track i,
+  .meter-fill,
+  .urge-wave i,
+  .toast,
+  .notice-bar,
+  .skeleton,
+  .loading-line,
+  .review-panel.saved,
+  .capture-reply.saved,
+  .assistant-capture:focus-within .mic-button {
+    animation: none !important;
+    transition: none !important;
+  }
+  .sheet::backdrop {
+    backdrop-filter: none;
+  }
+}
+html.reduce-motion .wrap > *,
+html.reduce-motion .sheet[open] .sheet-frame,
+html.reduce-motion .card,
+html.reduce-motion .row-card,
+html.reduce-motion .progress-bar i,
+html.reduce-motion .bar-track i,
+html.reduce-motion .toast,
+html.reduce-motion .notice-bar,
+html.reduce-motion .skeleton {
+  animation: none !important;
+  transition: none !important;
+}

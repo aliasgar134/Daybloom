@@ -637,12 +637,14 @@ export function LegalSheet() {
           The nutrition, portion and macro handling in Daybloom is <strong>Based on GymMane by InlitX</strong> (GPL-3.0-only,
           pinned revision 49eb6b75). Gym-specific programmes, workout generators and body-art features were not used.
         </p>
-        <h3>Other upstream projects</h3>
+        <h3>Based on Streak by InlitX</h3>
+        <p>
+          The flexible habit schedules, rest days, pauses, goal history and streak statistics in Daybloom are{' '}
+          <strong>Based on Streak by InlitX</strong> (GPL-3.0-only, with additional terms, pinned revision d56a9792). Daybloom
+          is an independent TypeScript implementation; no Dart source was copied.
+        </p>
+        <h3>Further upstream projects</h3>
         <ul>
-          <li>
-            <strong>Streak</strong> by InlitX — GPL-3.0-only, with additional terms. Habit schedules, rest days, goal history
-            and statistics follow Streak’s behaviour. Daybloom is not based on Streak and contains no Streak source code.
-          </li>
           <li>
             <strong>Tiqo</strong> by Tiqotiqo — GPL-3.0-only. Quick-add tokens, subtasks, dependencies, quadrants, note links
             and spaced-repetition cards follow Tiqo’s behaviour. Daybloom is not based on Tiqo.

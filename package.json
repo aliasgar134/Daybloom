@@ -3,6 +3,7 @@
   "version": "1.2.0",
   "description": "Private Android and web planner for screen time, everyday health and tasks",
   "private": true,
+  "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",

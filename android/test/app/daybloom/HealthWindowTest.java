@@ -31,6 +31,10 @@ public final class HealthWindowTest {
         rejected(()->HealthWindow.minutes(Long.MAX_VALUE));
         rejected(()->HealthWindow.milliliters(Double.NaN));
         rejected(()->HealthWindow.milliliters(100));
+        check(HealthWindow.kilocalories(512.4)==512);
+        check(HealthWindow.meters(7420.6)==7421);
+        rejected(()->HealthWindow.kilocalories(20001));
+        rejected(()->HealthWindow.meters(-3));
         System.out.println("Health windows, clock changes, conversions and validation passed");
     }
 }

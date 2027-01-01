@@ -111,6 +111,53 @@ The browser suite covers touch and desktop viewports, accessibility checks, offl
 
 For optional device checks on a disposable emulator, install the built APK with `adb -s emulator-5554 install -r build/Daybloom.apk` and run `ANDROID_SERIAL=emulator-5554 npm run test:device`. Substitute your emulator’s serial and enable the relevant test permissions to exercise allowed paths. Set `DAYBLOOM_EXPECT_USAGE=true` after granting Usage Access and using an app for a minute to verify that recent activity is nonempty and that the app, hourly and daily totals agree. The test package is separate from the release APK.
 
+## Life OS work on this branch
+
+This branch adds a wider private life OS on top of the planner above, and
+documents exactly how far each part is verified. Read `HANDOFF.md` first.
+
+- **One capture bar** on every page turns a sentence into reviewed records —
+  a meal, an expense, a task, a habit check-in, a note — keeps the full
+  transcript, asks a clarifying question only when it must, never invents a
+  number, and can undo a whole batch. There is no cloud chat and no API key.
+- **New pages:** Sleep, Recovery, Skin, Knowledge, Study, Devices, and a 2027
+  plan, alongside the existing planner. Habits gain flexible schedules
+  (every N days/weeks/months), rest days, a goal value, reminders with snooze
+  and archiving.
+- **Devices:** reads the health data your watch app already wrote to Health
+  Connect — steps, sleep and stages, hydration, heart rate, resting heart rate,
+  HRV, blood oxygen, active and total calories, distance and exercise — only
+  for the permissions you granted, with the source and time kept with every
+  value. It never pairs Bluetooth itself and shows a missing metric as missing
+  rather than as zero. CSV exports can be imported too.
+- **HONOR Watch and Redmi Watch / Mi Fitness** data reaches Daybloom through
+  HONOR Health or Mi Fitness writing to Health Connect. Whether a model or
+  region shares that data is decided by those apps, not by Daybloom.
+- **Look & modules:** five accent colours, text size, a Reduce motion switch
+  that works without changing the system setting, and per-module visibility.
+- **Legal notices & credits** in Settings lists the licences, the upstream
+  attribution and the data sources.
+
+Daybloom is free software under the **GNU General Public Licence, version 3
+only**; see `LICENSE`. The nutrition, portion and macro handling is **Based on
+GymMane by InlitX**, and the habit scheduling is **Based on Streak by
+InlitX**; both notices appear in the app.
+
+Everything that needs a compiler, a browser or a phone was **not** run while
+this branch was written. `HANDOFF.md` lists what is verified (type check, 70
+unit tests, the web build, a jsdom render of every page and a scripted capture
+flow) and what is not (the Android Java was never compiled, no APK was built,
+no device or browser test ran).
+
+The full status and the written record are in `docs/`:
+
+- [`docs/FEATURE_PARITY.md`](docs/FEATURE_PARITY.md) — every capability with its status
+- [`docs/SOURCE_AUDIT.md`](docs/SOURCE_AUDIT.md) — what came from which upstream project
+- [`docs/COMPONENT_PARITY.md`](docs/COMPONENT_PARITY.md) — the component inventory
+- [`docs/MOTION_PARITY.md`](docs/MOTION_PARITY.md) — every animation and how it is disabled
+- [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) — licences and attribution
+- [`docs/TOOL_USAGE.md`](docs/TOOL_USAGE.md) — which tools were used and which were missing
+
 ## Data and design references
 
 - [USDA FoodData Central](https://fdc.nal.usda.gov/) supplies the public-domain SR Legacy nutrient and portion data. To regenerate the bundled catalogue, download the [April 2018 CSV archive](https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip) and run `python3 scripts/usda.py /path/to/archive.zip`. The script verifies the source checksum. Local dish examples are estimates computed from the listed ingredients.
