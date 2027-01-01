@@ -145,17 +145,31 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
             Later →
           </button>
         </div>
-        <div className="quant-chart" role="img" aria-label={`${habit.name} by ${range}`}>
+        <div className="quant-chart" role="group" aria-label={`${habit.name} by ${range}`}>
           {buckets.map((b) => (
-            <div className="quant-bar" key={b.day}>
+            <div
+              className="quant-bar"
+              key={b.day}
+              role="img"
+              aria-label={`${formatDate(b.day)}: ${b.future ? 'not yet' : b.value + ' ' + habit.unit}`}
+            >
               <i
+                aria-hidden="true"
                 style={{ height: `${Math.round((b.value / max) * 100)}%` }}
                 data-empty={b.value === 0}
                 data-future={b.future ? 'true' : undefined}
                 title={`${formatDate(b.day)} · ${b.value} ${habit.unit}`}
               />
-              {range !== 'year' && <span>{b.day.slice(8)}</span>}
-              {range === 'year' && <span>{Number(b.day.slice(5, 7))}</span>}
+              {/* Week: weekday letter over the date. Month: the date. Year: the month name. */}
+              {range === 'week' && (
+                <span aria-hidden="true">
+                  {formatDate(b.day, { weekday: 'narrow' })}
+                  <br />
+                  {b.day.slice(8)}
+                </span>
+              )}
+              {range === 'month' && <span aria-hidden="true">{b.day.slice(8)}</span>}
+              {range === 'year' && <span aria-hidden="true">{formatDate(b.day, { month: 'short' }).slice(0, 3)}</span>}
             </div>
           ))}
         </div>

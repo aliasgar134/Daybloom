@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BadgeCheck,
   CalendarDays,
@@ -57,6 +57,7 @@ import { newId } from '../lib/model.ts'
 import { coverDataUrl } from '../lib/habitCover.ts'
 import { ArtCover, HabitCoverBanner, habitArt, habitIcons } from './HabitArt.tsx'
 import { habitIconNames, type HabitCover } from '../lib/growth.ts'
+import { createPress, type PressOutcome } from '../lib/gesture.ts'
 import { dateOf, formatDate, labelDay, lastDays } from '../lib/dates.ts'
 
 function useHabits() {
@@ -72,6 +73,65 @@ function useHabits() {
   }
   return { save, change }
 }
+// Tap runs the control's normal action; a long press (or Shift+Enter, the keyboard
+// route) opens the detail sheet. Scrolling and dragging never count as either.
+function usePress(onTap: () => void, onLong: () => void) {
+  const tapRef = useRef(onTap)
+  const longRef = useRef(onLong)
+  tapRef.current = onTap
+  longRef.current = onLong
+  const press = useRef<ReturnType<typeof createPress> | null>(null)
+  const last = useRef<PressOutcome | null>(null)
+  const [pressing, setPressing] = useState(false)
+  if (!press.current)
+    press.current = createPress({
+      onLong: () => {
+        setPressing(false)
+        longRef.current()
+      },
+      schedule: (fn, ms) => window.setTimeout(fn, ms),
+      clear: (h) => window.clearTimeout(h as number),
+    })
+  // A press still in flight when the card leaves the screen must not fire later.
+  useEffect(() => () => press.current?.cancel(), [])
+  return {
+    pressing,
+    pressProps: {
+      onPointerDown(e: React.PointerEvent) {
+        last.current = null
+        setPressing(true)
+        press.current!.down(e.clientX, e.clientY)
+      },
+      onPointerMove(e: React.PointerEvent) {
+        press.current!.move(e.clientX, e.clientY)
+      },
+      onPointerUp() {
+        last.current = press.current!.up()
+        setPressing(false)
+      },
+      onPointerLeave() {
+        press.current!.cancel()
+        setPressing(false)
+      },
+      onPointerCancel() {
+        press.current!.cancel()
+        setPressing(false)
+      },
+      // Long press on touch raises a context menu; the habit should not get one.
+      onContextMenu(e: React.MouseEvent) {
+        e.preventDefault()
+      },
+      onClick() {
+        // The click after a long press, or after a drag, is not a tap.
+        const outcome = last.current
+        last.current = null
+        if (outcome === 'long' || outcome === 'cancelled') return
+        tapRef.current()
+      },
+    },
+  }
+}
+
 function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
   const { open, today, toast, update, sample } = useApp()
   const { save, change } = useHabits()
@@ -86,6 +146,22 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
   // The check pops once when it is ticked (Streak's CheckSeal), not each time the card renders.
   const [pop, setPop] = useState(false)
   const showLog = (day: string) => open({ kind: 'habitLog', habit: h, day })
+  const detail = () => open({ kind: 'habitLog', habit: h, day })
+  const checkPress = usePress(
+    () => quickToggle(),
+    () => detail(),
+  )
+  const ringPress = usePress(
+    () => quickAdvance(),
+    () => detail(),
+  )
+  // Shift+Enter is the keyboard route to the same detail sheet as a long press.
+  const shiftEnter = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault()
+      detail()
+    }
+  }
   function set(value?: number) {
     change(h, day, { ...log, value, rest: false })
     if (value != null && value >= h.target && !achieved)
@@ -97,11 +173,16 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
   function quickToggle() {
     if (sample) return toast('Sample space is read-only.')
     if (!achieved) setPop(true)
+    const before = h
     update((d) => {
       const current = d.growth.habits.find((x) => x.id === h.id)
       return !current ? d : { ...d, growth: putHabit(d.growth, toggleToday(current as HabitX, day)) }
     })
-    if (!achieved) toast(h.kind === 'avoid' ? 'Slip logged' : 'Habit completed')
+    // Every tick can be taken back from the toast, including a logged slip.
+    toast(
+      achieved ? 'Cleared for today' : h.kind === 'avoid' ? 'Slip logged' : 'Habit completed',
+      () => update((d) => ({ ...d, growth: putHabit(d.growth, before as HabitX) })),
+    )
   }
   // A quantitative tap: advance by one, or by the remaining amount when a goal
   // is close, so a tap is meaningful for small and large goals alike.
@@ -167,10 +248,12 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
               <Minus size={16} />
             </IconButton>
             <button
-              className={'progress-ring' + (achieved ? ' done' : '')}
+              className={'progress-ring' + (achieved ? ' done' : '') + (ringPress.pressing ? ' pressing' : '')}
               style={{ ['--ring' as string]: Math.round(Math.min(1, value / Math.max(1, h.target)) * 360) }}
               aria-label={`${h.name}: ${value} of ${h.target} ${h.unit}`}
-              onClick={() => quickAdvance()}
+              aria-keyshortcuts="Shift+Enter"
+              onKeyDown={shiftEnter}
+              {...ringPress.pressProps}
             >
               <span>{value}</span>
             </button>
@@ -185,12 +268,14 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
         )}
         {active && h.kind !== 'count' && (
           <button
-            className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '') + (pop ? ' pop' : '')}
+            className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '') + (pop ? ' pop' : '') + (checkPress.pressing ? ' pressing' : '')}
             onAnimationEnd={() => setPop(false)}
             aria-label={h.kind === 'avoid' ? (achieved ? 'Slip logged, tap to clear ' : 'Log a slip for ') + h.name : 'Complete ' + h.name}
+            aria-keyshortcuts="Shift+Enter"
             role="checkbox"
             aria-checked={achieved}
-            onClick={() => quickToggle()}
+            onKeyDown={shiftEnter}
+            {...checkPress.pressProps}
           >
             <Check size={20} />
           </button>
@@ -480,9 +565,24 @@ export function HabitsPage() {
                 ? 'All scheduled habits done. Enjoy the rest of your day.'
                 : count
                   ? 'Tap a date to add a note or update your progress.'
-                  : 'No habits due on this day.'}
+                  : alive.length === 0
+                    ? 'Nothing to track yet.'
+                    : 'No habits due on this day.'}
             </p>
           </div>
+          {alive.length === 0 && archivedList.length === 0 && (
+            <div className="card empty-state habit-empty">
+              <h2>No habits yet</h2>
+              <p>
+                A habit can be something to build, something to avoid, or a daily amount to reach. Add one to start
+                a streak. Your history stays on this device.
+              </p>
+              <Button onClick={() => open({ kind: 'habit' })}>
+                <Plus size={17} />
+                New habit
+              </Button>
+            </div>
+          )}
           {listChildren(shown)}
           {quiet.length > 0 && (
             <>

@@ -9,6 +9,7 @@ import { localDate, offset, formatDate } from '../lib/dates.ts'
 import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
 import { CanvasBoardPanel } from './Canvas.tsx'
 import { NoteBody, type TaskBridge } from './NoteRender.tsx'
+import { noteGraph } from '../lib/noteGraph.ts'
 import { backlinkIndex, linkNoteTask, noteTitleLinks, outlineOf, setNoteTaskDone, taskSuffix, uniqueTitle } from '../lib/noteHtml.ts'
 
 export function noteExcerpt(note: Note, n = 90) {
@@ -179,6 +180,14 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
     return edges
   }, [notes])
 
+  const graph = useMemo(() => noteGraph(notes), [notes])
+  function openNoteById(id: string) {
+    const note = notes.find((n) => n.id === id)
+    if (!note) return
+    setView('notes')
+    setEditing(note)
+  }
+
   const blank = (): Note => ({
     id: newId(),
     title: '',
@@ -331,20 +340,64 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
       )}
 
       {view === 'graph' && (
-        <section className="card">
+        <section className="card graph-card">
           <h3>Linked notes</h3>
-          {links.length === 0 ? (
-            <p>No [[links]] yet. Mention another note’s title in brackets to connect them.</p>
+          {graph.nodes.length === 0 ? (
+            <p>No notes yet. Write a note, then mention another note’s title in [[brackets]] to link them.</p>
           ) : (
-            <ul className="link-list">
-              {links.map((l, i) => (
-                <li key={i}>
-                  <span>{l.from}</span>
-                  <span aria-hidden> → </span>
-                  <span>{l.to}</span>
-                </li>
-              ))}
-            </ul>
+            <>
+              <p className="hint small">
+                {graph.nodes.length} notes, {graph.edges.length} links
+                {graph.orphans ? `, ${graph.orphans} not linked yet` : ''}
+                {graph.truncated ? `. Showing the first ${graph.nodes.length}.` : '.'} Choose a note to open it.
+              </p>
+              <svg className="graph-svg" viewBox="0 0 360 360" role="group" aria-label="Note link map">
+                {graph.edges.map((e, i) => {
+                  const a = graph.nodes.find((n) => n.id === e.from)!
+                  const b = graph.nodes.find((n) => n.id === e.to)!
+                  return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="graph-edge" />
+                })}
+                {graph.nodes.map((n) => {
+                  const radius = Math.min(12, 5 + n.degree * 2)
+                  return (
+                    <g
+                      key={n.id}
+                      className={'graph-node' + (n.degree === 0 ? ' orphan' : '')}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${n.title}, ${n.degree} link${n.degree === 1 ? '' : 's'}`}
+                      transform={`translate(${n.x} ${n.y})`}
+                      onClick={() => openNoteById(n.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          openNoteById(n.id)
+                        }
+                      }}
+                    >
+                      <circle r={radius} />
+                      <text y={-radius - 4} textAnchor="middle">
+                        {n.title.length > 18 ? n.title.slice(0, 17) + '…' : n.title}
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+            </>
+          )}
+          {links.length > 0 && (
+            <>
+              <h4 className="small">Links as a list</h4>
+              <ul className="link-list">
+                {links.map((l, i) => (
+                  <li key={i}>
+                    <span>{l.from}</span>
+                    <span aria-hidden> → </span>
+                    <span>{l.to}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </section>
       )}

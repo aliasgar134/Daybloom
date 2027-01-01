@@ -279,3 +279,68 @@ all under `android.permission.health.*`, matching the manifest entries in
 * `docs/MOTION_PARITY.md` — every animation and how it is disabled.
 * `docs/THIRD_PARTY_NOTICES.md` — licences and attribution duties.
 * `docs/TOOL_USAGE.md` — which tools were used, and which were missing.
+
+## Round 8: Streak gestures, linked-note graph, upgrade gate
+
+Code (all in this branch):
+
+* **Habit card gestures** (`src/lib/gesture.ts`, `src/features/Habits.tsx`). Tap keeps
+  its action (complete, or add one). A long press (480 ms) opens the habit detail
+  sheet. Moving more than 10 px, a `pointercancel`, or leaving the card cancels the
+  press, so a scroll never toggles or opens anything. The click that follows a long
+  press is ignored. Shift+Enter is the keyboard route, announced with
+  `aria-keyshortcuts`. Tests: `tests/gesture.test.ts` (6), flow
+  `tests/flow/streak-gestures.flow.mjs` (13 checks, jsdom).
+* **Undo everywhere on the card.** Completing, clearing and logging a slip all offer
+  Undo. Before, a logged slip had no undo.
+* **Empty states.** With zero habits the page says "No habits yet" and offers
+  New habit. It no longer says "No habits due on this day".
+* **Chart labels.** The stat chart is a labelled group. Each bar is a labelled image
+  with its date and value (or "not yet" for future days). Week bars show the weekday
+  letter and the date. Year bars show the month name.
+* **Press feedback and reduced motion.** A press shows a ring at once. The squeeze
+  is under `prefers-reduced-motion: no-preference` only.
+* **Linked-note graph** (`src/lib/noteGraph.ts`, Knowledge → Graph). The Graph tab was
+  a text list of links. It is now an SVG node-and-edge view. Nodes are keyboard
+  buttons that open their note. The text list stays as the accessible alternative.
+  Bounded to 200 notes with truncation reported. Tests: `tests/noteGraph.test.ts`
+  (6). Flow: `tests/flow/graph.flow.mjs` (8 checks, jsdom).
+
+Signing and upgrade gate (`scripts/android.sh`, `scripts/apk-identity.sh`):
+
+* `DAYBLOOM_BUILD_MODE` is one of three modes. It is checked before any compile.
+  * `establish`: creates the key once and records only its public SHA-256
+    fingerprint in `build/keys/identity.txt`. Refuses to replace an existing key.
+  * `upgrade` (default): fails closed unless the key, the passphrase file and the
+    recorded fingerprint all exist and match. A new key cannot update an installed
+    app.
+  * `fresh-test`: a separate throwaway key and output name
+    (`build/Daybloom-fresh-test.apk`). This APK cannot update an installed Daybloom.
+* Checked here with fake SDK stubs: upgrade with no identity exits 1 with
+  FAIL CLOSED; an unknown mode exits 1; `establish` with an existing key exits 1.
+  `apksigner` and `keytool` were not run, because the SDK and JDK are absent.
+* `scripts/apk-identity.sh baseline.apk candidate.apk` compares the signer
+  certificate SHA-256 digest, the package name and the versionCode (candidate must
+  be greater). It reads only public certificate data and installs nothing. Not run
+  here, for the same reason.
+* Still required before calling an APK an update: a seeded in-place update test on a
+  device with the baseline installed (a phone with data in the app, then update,
+  then check records survive). Not done; no device.
+
+Renderer check for PDF and EPUB (verified, not installed):
+
+* `pdfjs-dist` 6.5.438 on npm, licence Apache-2.0, which is compatible with
+  GPL-3.0-only. It needs a worker file and canvas for rendering. Neither can be
+  checked in jsdom, so it stays out until it can be tested in a real browser.
+* `epubjs` 0.3.93, licence BSD-2-Clause. Same situation: not installed.
+* Both labels stay "unsupported" in the Library.
+
+Not done this round:
+
+* Palette and appearance behaviour were not reworked. No new tests were written for them.
+* Swipe-to-act on habit cards was not added. Streak does not use swipe on its cards, so it is
+  not in the reference.
+* Watch and native voice: no tool, device or permission here. The capability
+  detection from the previous round stays as it is.
+* Offline on-device AI: not present, not built, not claimed.
+* A real browser check (Chromium) of gestures, the graph and motion. Jsdom only.

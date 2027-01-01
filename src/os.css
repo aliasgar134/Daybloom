@@ -2293,3 +2293,25 @@ html.reduce-motion .skeleton {
 .dictation-status.local { background: color-mix(in srgb, var(--green, #2f9e62) 14%, transparent); }
 .dictation-consent { margin-top: 6px; }
 .heard-line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.9rem; }
+
+/* Linked-note graph: a fixed 360px view, keyboard-focusable nodes, labels kept clear of the edges. */
+.graph-svg { width: 100%; max-width: 360px; height: auto; display: block; margin: 8px auto; }
+.graph-edge { stroke: var(--line, #d9d3e6); stroke-width: 1.5; }
+.graph-node { cursor: pointer; outline: none; }
+.graph-node circle { fill: var(--purple, #7c5cff); stroke: var(--paper, #fff); stroke-width: 2; }
+.graph-node.orphan circle { fill: var(--muted, #8a8597); }
+.graph-node text { font-size: 10px; fill: var(--ink, #1d1b26); paint-order: stroke; stroke: var(--paper, #fff); stroke-width: 3px; }
+.graph-node:focus-visible circle { stroke: var(--ink, #1d1b26); stroke-width: 3; }
+.graph-node:hover circle { filter: brightness(1.08); }
+
+/* Press feedback: a visible ring at once for everyone; the squeeze only when motion is allowed. */
+.habit-check.pressing, .progress-ring.pressing { box-shadow: 0 0 0 4px color-mix(in srgb, var(--habit, var(--purple, #7c5cff)) 30%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .habit-check, .progress-ring { transition: transform 140ms ease, box-shadow 140ms ease; }
+  .habit-check.pressing, .progress-ring.pressing { transform: scale(0.94); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .habit-check, .progress-ring { transition: none; }
+}
+.habit-empty { text-align: center; display: grid; gap: 8px; justify-items: center; padding: 20px; }
+.habit-empty p { max-width: 42ch; margin: 0; }
