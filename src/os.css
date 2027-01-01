@@ -1907,9 +1907,10 @@ html.reduce-motion .skeleton {
 }
 .heat-col { display: flex; flex-direction: column; gap: 3px; }
 .heat-cell {
-  width: 11px;
-  height: 11px;
-  min-width: 11px;
+  --heat: 11px;
+  width: var(--heat);
+  height: var(--heat);
+  min-width: var(--heat);
   padding: 0;
   border: 0;
   border-radius: 3px;
@@ -2034,7 +2035,7 @@ html.reduce-motion .skeleton {
 .chart-nav { align-items: center; gap: 8px; }
 
 @media (max-width: 380px) {
-  .heat-cell { width: 9px; height: 9px; min-width: 9px; }
+  .heat-cell { --heat: 14px; }
   .week-strip { gap: 3px; }
   .week-strip-day { padding: 6px 2px; }
   .week-strip-bar { height: 34px; }
@@ -2239,3 +2240,49 @@ html.reduce-motion .skeleton {
 .bookmarks li { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
 .bookmarks button { min-height: 44px; min-width: 44px; }
 @media (prefers-reduced-motion: reduce) { .progress i { transition: none; } }
+
+/* ---- Habit week strip (Streak's TodayWeekStrip): progress rings, week nav, slide. ---- */
+.week-nav { display: flex; gap: 6px; }
+.week-nav-btn { min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line, #e6e1ef); background: var(--surface, #fff); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+.week-nav-btn:disabled { opacity: 0.35; cursor: default; }
+.week-nav-btn:focus-visible, .week-strip-day:focus-visible { outline: 2px solid var(--purple, #7c5cff); outline-offset: 2px; }
+.week-strip { touch-action: pan-y; }
+.week-strip-day { min-height: 64px; }
+.week-strip-day.today .week-strip-day-name { font-weight: 800; }
+.week-strip-day.complete .week-ring { background: conic-gradient(var(--purple, #7c5cff) 360deg, transparent 0); }
+.week-ring {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--purple, #7c5cff) var(--p, 0deg), var(--surface-2, #0001) 0);
+  font-size: 0.85rem; font-variant-numeric: tabular-nums;
+}
+.week-ring > span { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface, #fff); }
+.week-strip-day.complete .week-ring > span { background: var(--purple, #7c5cff); color: #fff; }
+.week-strip-day.selected .week-ring > span { box-shadow: 0 0 0 2px var(--purple, #7c5cff) inset; }
+.week-strip-day[disabled] { opacity: 0.4; cursor: default; }
+.week-strip-count { font-size: 0.7rem; font-variant-numeric: tabular-nums; opacity: 0.75; }
+@keyframes week-slide-in-older { from { transform: translateX(-24px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@keyframes week-slide-in-newer { from { transform: translateX(24px); opacity: 0.3; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .week-strip[data-dir='1'] { animation: week-slide-in-older 240ms ease-out; }
+  .week-strip[data-dir='-1'] { animation: week-slide-in-newer 240ms ease-out; }
+}
+@media (pointer: coarse) {
+  .habit-check, .counter button, .day-marks button { min-width: 44px; min-height: 44px; }
+}
+
+/* Heatmap month labels sit above their week columns; the grid scrolls sideways on small screens. */
+.year-heat-wrap { display: grid; gap: 4px; }
+.heat-months { display: flex; gap: 3px; font-size: 0.7rem; opacity: 0.7; min-height: 1em; }
+.heat-month { width: var(--heat, 11px); min-width: var(--heat, 11px); white-space: nowrap; overflow: visible; }
+.heat-months { --heat: 11px; }
+@media (max-width: 380px) { .heat-months { --heat: 14px; } }
+.year-heat { scroll-snap-type: x proximity; }
+.heat-col { scroll-snap-align: start; }
+
+/* Habit cards arrive in sequence (Streak's HabitEntrance) and a ticked check pops once (CheckSeal). */
+@keyframes habit-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes seal-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: no-preference) {
+  .habit-enter { animation: habit-arrive 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 35ms); }
+  .habit-check.pop { animation: seal-pop 600ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+}

@@ -83,6 +83,8 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
   const active = status !== 'off' && status !== 'pause' && status !== 'rest'
   const isPaused = paused(h)
   const history = lastDays(day, 7)
+  // The check pops once when it is ticked (Streak's CheckSeal), not each time the card renders.
+  const [pop, setPop] = useState(false)
   const showLog = (day: string) => open({ kind: 'habitLog', habit: h, day })
   function set(value?: number) {
     change(h, day, { ...log, value, rest: false })
@@ -94,6 +96,7 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
   // every step at once.
   function quickToggle() {
     if (sample) return toast('Sample space is read-only.')
+    if (!achieved) setPop(true)
     update((d) => {
       const current = d.growth.habits.find((x) => x.id === h.id)
       return !current ? d : { ...d, growth: putHabit(d.growth, toggleToday(current as HabitX, day)) }
@@ -182,7 +185,8 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
         )}
         {active && h.kind !== 'count' && (
           <button
-            className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '')}
+            className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '') + (pop ? ' pop' : '')}
+            onAnimationEnd={() => setPop(false)}
             aria-label={h.kind === 'avoid' ? (achieved ? 'Slip logged, tap to clear ' : 'Log a slip for ') + h.name : 'Complete ' + h.name}
             role="checkbox"
             aria-checked={achieved}
@@ -417,7 +421,13 @@ export function HabitsPage() {
   const archivedList = ordered.filter((h) => h.archived)
   const shown = alive.filter((h) => !['off', 'pause'].includes(mark(h, day)))
   const quiet = alive.filter((h) => !shown.includes(h))
-  const listChildren = (items: Habit[]) => items.map((h) => <HabitCard habit={h} key={h.id} day={day} />)
+  // Cards arrive one after another (Streak's HabitEntrance): the delay is capped so a long list does not wait.
+  const listChildren = (items: Habit[]) =>
+    items.map((h, i) => (
+      <div className="habit-enter" style={{ ['--i' as string]: Math.min(i, 6) } as React.CSSProperties} key={h.id}>
+        <HabitCard habit={h} day={day} />
+      </div>
+    ))
   return (
     <div className="page habits">
       <header className="page-head">
@@ -432,6 +442,7 @@ export function HabitsPage() {
       </header>
       <div className="spread toolbar">
         <DateSwitch value={day} onChange={(d) => setDay(d === today ? '' : d)} />
+        {day !== today && <LinkButton onClick={() => setDay('')}>Back to today</LinkButton>}
         <LinkButton onClick={() => navigate('year')}>{today.slice(0, 4)} plan</LinkButton>
       </div>
       <HabitImportCard />
@@ -455,7 +466,7 @@ export function HabitsPage() {
       )}
       <div className="page-grid">
         <div className="stack">
-          <WeekStrip habits={g.habits as HabitX[]} day={day} />
+          <WeekStrip habits={g.habits as HabitX[]} day={day} onPick={(d) => setDay(d)} />
           <div className="card habit-summary">
             <div className="spread">
               <h2>

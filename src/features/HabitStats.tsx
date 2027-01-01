@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { CalendarDays, Check, Flame, Sparkles } from 'lucide-react'
 import { Sheet } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { mark, putHabit, scheduleText, type Habit } from '../lib/growth.ts'
 import { offset } from '../lib/dates.ts'
+import { canGoBack, canGoForward, swipeStep, windowDays } from '../lib/weekWindow.ts'
 import {
   avoidMonth,
   checkedSteps,
@@ -20,7 +21,6 @@ import {
   type QuantRange,
   type HabitX,
 } from '../lib/streak.ts'
-import { lastDays } from '../lib/maintenance.ts'
 import { formatDate } from '../lib/dates.ts'
 import { money } from '../lib/money.ts'
 
@@ -53,7 +53,18 @@ export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string 
           </button>
         ))}
       </div>
-      <div className="year-heat" role="img" aria-label={`${habit.name} heatmap, ${total} completed days`}>
+      <div className="year-heat-wrap">
+        <div className="heat-months" aria-hidden="true">
+          {weeks.map((column, i) => {
+            const firstOfMonth = column.find((c) => c.day.endsWith('-01'))
+            return (
+              <span key={i} className="heat-month">
+                {firstOfMonth ? formatDate(firstOfMonth.day, { month: 'short' }) : ''}
+              </span>
+            )
+          })}
+        </div>
+      <div className="year-heat" role="group" aria-label={`${habit.name} heatmap, ${total} completed days`}>
         {weeks.map((column, i) => (
           <div className="heat-col" key={i}>
             {column.map((cell) => (
@@ -71,6 +82,7 @@ export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string 
             ))}
           </div>
         ))}
+      </div>
       </div>
       <p className="hint small">Each column is a week, oldest on the left. Shade is done (darkest) to missed. Tap a day to open it.</p>
     </section>
@@ -213,40 +225,94 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
 }
 
 // A compact strip for the main page: this week, oldest on the left, today last.
-export function WeekStrip({ habits, day }: { habits: HabitX[]; day: string }) {
-  const { open } = useApp()
-  const dates = lastDays(day, 7)
-  const cells = dates.map((d) => {
+// The week strip (Streak's TodayWeekStrip): seven days with a progress ring
+// each, today marked, future days not tappable. Tapping a day picks it on the
+// Habits page. Week changes by the Earlier and Later buttons, or a horizontal
+// swipe; both stop at the earliest habit start and a year back.
+export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: string; onPick: (day: string) => void }) {
+  const { today } = useApp()
+  const [back, setBack] = useState(0)
+  const [dir, setDir] = useState<1 | -1>(1)
+  const earliest = habits.length ? habits.map((h) => h.start).sort()[0] : undefined
+  const days = windowDays(day, back)
+  const cells = days.map((d) => {
     const due = habits.filter((h) => !['off', 'pause'].includes(mark(h, d)))
     const done = due.filter((h) => mark(h, d) === 'done').length
-    return { day: d, due: due.length, done }
+    return { day: d, due: due.length, done, future: d > today }
   })
-  const max = Math.max(1, ...cells.map((c) => c.due))
+  const first = days[0]
+  const last = days[days.length - 1]
+  const drag = useRef<{ x: number; y: number } | null>(null)
+
+  function move(step: 'older' | 'newer') {
+    if (step === 'older' && canGoBack(day, back, earliest)) {
+      setDir(1)
+      setBack((b) => b + 1)
+    } else if (step === 'newer' && canGoForward(back)) {
+      setDir(-1)
+      setBack((b) => b - 1)
+    }
+  }
+
   return (
-    <section className="card week-strip-card">
+    <section className="card week-strip-card" aria-label="This week">
       <div className="spread">
-        <h3>This week</h3>
-        <span className="subtle small">tap a day</span>
-      </div>
-      <div className="week-strip">
-        {cells.map((c) => (
-          <button
-            key={c.day}
-            className={'week-strip-day' + (c.day === day ? ' selected' : '')}
-            aria-label={`${formatDate(c.day)}, ${c.done} of ${c.due} done`}
-            onClick={() => open({ kind: 'habitLog', habit: habits[0], day: c.day })}
-            disabled={!habits.length}
-          >
-            <span className="week-strip-day-name">{formatDate(c.day, { weekday: 'narrow' })}</span>
-            <span className="week-strip-bar">
-              <i style={{ height: `${Math.round((c.done / max) * 100)}%` }} data-empty={c.done === 0} />
-            </span>
-            <span className="week-strip-count">
-              {c.done}/{c.due}
-            </span>
+        <h3>{back === 0 ? 'This week' : `${formatDate(first, { month: 'short', day: 'numeric' })} – ${formatDate(last, { month: 'short', day: 'numeric' })}`}</h3>
+        <div className="week-nav">
+          <button type="button" className="week-nav-btn" aria-label="Earlier week" disabled={!canGoBack(day, back, earliest)} onClick={() => move('older')}>
+            ‹
           </button>
-        ))}
+          <button type="button" className="week-nav-btn" aria-label="Later week" disabled={!canGoForward(back)} onClick={() => move('newer')}>
+            ›
+          </button>
+        </div>
       </div>
+      <div
+        className="week-strip"
+        key={back}
+        data-dir={dir}
+        onPointerDown={(e) => {
+          drag.current = { x: e.clientX, y: e.clientY }
+        }}
+        onPointerUp={(e) => {
+          const start = drag.current
+          drag.current = null
+          if (!start) return
+          const step = swipeStep(e.clientX - start.x, e.clientY - start.y)
+          if (step) move(step)
+        }}
+        onPointerCancel={() => {
+          drag.current = null
+        }}
+      >
+        {cells.map((c) => {
+          const ratio = c.due ? c.done / c.due : 0
+          const complete = c.due > 0 && c.done >= c.due
+          const label = `${formatDate(c.day)}, ${c.done} of ${c.due} done`
+          return (
+            <button
+              key={c.day}
+              type="button"
+              className={'week-strip-day' + (c.day === day ? ' selected' : '') + (c.day === today ? ' today' : '') + (complete ? ' complete' : '')}
+              aria-label={label}
+              aria-pressed={c.day === day}
+              disabled={c.future || !habits.length}
+              onClick={() => onPick(c.day)}
+            >
+              <span className="week-strip-day-name" aria-hidden="true">
+                {formatDate(c.day, { weekday: 'narrow' })}
+              </span>
+              <span className="week-ring" style={{ ['--p' as string]: Math.round(ratio * 360) + 'deg' }} aria-hidden="true">
+                <span>{Number(c.day.slice(8))}</span>
+              </span>
+              <span className="week-strip-count" aria-hidden="true">
+                {c.done}/{c.due}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="hint small">Tap a day to open it. Swipe sideways, or use the arrows, for another week.</p>
     </section>
   )
 }
