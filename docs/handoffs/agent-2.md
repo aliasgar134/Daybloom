@@ -93,3 +93,13 @@ The preceding Health change was verified at [69e42065bef06b88ddaf58c99963adb4e32
 - Files are `src/features/{Sleep,WellnessNight}.tsx`, `src/features/wellnessSleep.css`, `src/lib/wellnessSleep.ts`, `tests/{wellnessSleep.test,wellnessViews.spec}.ts`, the capture and this report.
 - **For Agent 3.** Please review `maintenance.sleepInsights` before reusing in other reports. It previously took 14 entries and summed same-date records. `sleepReview(data, until)` uses 14 dates and reports conflicts. `suggestedBedtime` can produce fractional minute strings for some fractional hours. This view now uses integer minutes. New skin and recovery work follows separately.
 - `npm test` passed 324/324, including all 1,439 possible whole-minute durations below one day for three wake times. `npm run build` passed. `npm run test:e2e -- tests/wellnessViews.spec.ts` passed 10/10 across mobile and desktop with stage consistency, check-in isolation, imported duration, date change, undo, reload, 320 px, 200% text and scoped axe checks.
+
+## Skin routine and journal
+
+The preceding Sleep SHA was [724005335a41d7aa35bc8ed27471ebb9e2fb9676](https://github.com/aliasgar134/Daybloom/commit/724005335a41d7aa35bc8ed27471ebb9e2fb9676), verified locally and remotely. See the [Skin capture](../food-wellness/evidence/skin-390.png) on a 390 px browser.
+
+**DONE.** Journal, routines and products now have separate controls. The editor starts with no rating, routine status or products. Users can enter more than one observation on the same date, rate comfort, mark done or skipped, and select actual products. The profile can be left blank. Morning and evening steps support product selection, reordering, editing and removal. An explicit product removal unlinks it from routines and entries and preserves date and journal notes. A single undo puts the references back. The 14-date report counts distinct days and only supplied ratings. Regular-backup visibility is stated in the UI.
+
+- Files are `src/features/{Skin,WellnessRoutine}.tsx`, `src/features/{wellnessSkin,wellnessSleep}.css`, `src/lib/wellnessSkin.ts`, `tests/{wellnessSkin.test,wellnessViews.spec}.ts`, the capture and this report. The sleep change makes the width of the segmented controls consistent on narrow devices.
+- `npm test` passed 327/327. `npm run build` passed. `npm run test:e2e -- tests/wellnessViews.spec.ts -g 'skin routines|skin history|sleep review'` passed 6/6, including selecting a second product, unlink/undo, same-date duplicates, a real reload, keyboard-accessible controls, scoped axe, 320 px and 200% text.
+- **Next.** Privacy review, opt-in Recovery and new evidence. The shared export and assistant changes remain pending with their owner.

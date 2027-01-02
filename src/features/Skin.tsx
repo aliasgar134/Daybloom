@@ -1,196 +1,452 @@
 import { useState } from 'react'
-import { Droplets, Sparkles, SunMoon } from 'lucide-react'
-import { Button } from '../components/common.tsx'
+import { Check, Heart, Leaf, NotebookPen, Pencil, Plus, SunMoon } from 'lucide-react'
+import { Button, CardTitle, DateSwitch, DeleteControl, LinkButton, Segments } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { newId } from '../lib/model.ts'
 import { formatDate } from '../lib/dates.ts'
-import { productKinds, skinConcerns, skinStats, skinTimeline, skinTypes, skincareGuide, putSkinEntry } from '../lib/maintenance.ts'
+import type { SkinEntry, SkinState } from '../lib/life.ts'
+import { skinConcerns, skinTypes } from '../lib/maintenance.ts'
+import { newId } from '../lib/model.ts'
+import { recordSkin, skinReview, writeSkin } from '../lib/wellnessSkin.ts'
+import { WellnessArt } from './WellnessArt.tsx'
+import { ProductShelf, Routines, type SkinProps } from './WellnessRoutine.tsx'
+import './wellnessSkin.css'
 
-export function SkinPage({ panels }: { panels?: React.ReactNode }) {
-  const { data, update, today, toast, sample } = useApp()
-  const skin = data.life?.skin ?? { concerns: [], products: [], routines: [], entries: [] }
-  const stats = skinStats(skin, today)
-  const timeline = skinTimeline(skin, stats.days)
-  const [mood, setMood] = useState(3)
-  const [concern, setConcern] = useState('')
-  const [note, setNote] = useState('')
-  const [routineDone, setRoutineDone] = useState(true)
-  const [productName, setProductName] = useState('')
-  const [productKind, setProductKind] = useState<string>(productKinds[0])
-  const todayEntry = skin.entries.find((e) => e.day === today)
-
-  function mutate(fn: (s: typeof skin) => typeof skin) {
-    if (sample) return toast('Sample space is read-only.')
-    update((d) => (d.life ? { ...d, life: { ...d.life, skin: fn(d.life.skin) } } : d))
+const ratings = ['Very uncomfortable', 'Uncomfortable', 'Okay', 'Good', 'Comfortable']
+const views = [
+  ['journal', 'Journal'],
+  ['routines', 'Routines'],
+  ['shelf', 'Products'],
+] as const
+const status = [
+  ['none', 'Unset'],
+  ['yes', 'Done'],
+  ['no', 'Skipped'],
+] as const
+const mixed = (items: string[], id: string) =>
+  items.includes(id) ? items.filter((s) => s !== id) : [...items, id]
+const label = (d: string) => formatDate(d, { month: 'short', day: 'numeric' })
+function Profile({ skin, commit, readonly }: SkinProps) {
+  const [type, pick] = useState(skin.skinType ?? '')
+  const [tags, choose] = useState(skin.concerns)
+  function save() {
+    if (skin.skinType === type && skin.concerns === tags) return
+    commit({ ...skin, skinType: type || undefined, concerns: tags }, 'Preferences saved')
   }
-  function saveEntry() {
-    mutate((s) =>
-      putSkinEntry(s, {
-        id: todayEntry?.id ?? newId(),
-        day: today,
-        mood,
-        concern: concern.trim() || undefined,
-        note: note.trim() || undefined,
-        products: skin.routines.map((r) => r.productId),
-        routineDone,
-      }),
-    )
-    setNote('')
-    setConcern('')
-    toast('Skin check-in saved')
-  }
-  function addProduct() {
-    if (!productName.trim()) return
-    mutate((s) => ({ ...s, products: [...s.products, { id: newId(), name: productName.trim().slice(0, 80), kind: productKind }] }))
-    setProductName('')
-    toast('Product added')
-  }
-
   return (
-    <div className="page skin-page">
-      <header className="page-head">
-        <div>
-          <h1>
-            <Sparkles size={28} /> Skin
-          </h1>
-          <p>An optional journal for routines, products and how your skin feels. No diagnosis, ever.</p>
-        </div>
-      </header>
-      {panels}
-
-      <div className="skin-grid">
-        <section className="card skin-checkin">
-          <h2>Today’s check-in</h2>
-          <div className="chip-row">
-            {skinTypes.map((t) => (
-              <button
-                key={t}
-                className={skin.skinType === t ? 'on' : ''}
-                onClick={() => mutate((s) => ({ ...s, skinType: t }))}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-          <div className="chip-row">
-            {skinConcerns.map((c) => (
-              <button
-                key={c}
-                className={skin.concerns.includes(c) ? 'on' : ''}
-                onClick={() =>
-                  mutate((s) => ({
-                    ...s,
-                    concerns: s.concerns.includes(c) ? s.concerns.filter((x) => x !== c) : [...s.concerns, c],
-                  }))
-                }
-              >
-                {c}
-              </button>
-            ))}
-          </div>
+    <section className="card db-skin-profile">
+      <CardTitle icon={Leaf} tone="green" title="My skin" />
+      <p className="db-well-hint">
+        Your own description, if useful. A journal can’t diagnose a skin condition or identify what caused a
+        change.
+      </p>
+      <details>
+        <summary>Skin type & concerns</summary>
+        <div className="form">
           <label>
-            How does your skin feel today? {mood}/5
-            <input type="range" min={1} max={5} value={mood} onChange={(e) => setMood(Number(e.target.value))} />
-          </label>
-          <label>
-            Concern or change
-            <input value={concern} onChange={(e) => setConcern(e.target.value)} placeholder="e.g. a little dryness on cheeks" />
-          </label>
-          <label>
-            Note (optional)
-            <textarea value={note} rows={2} onChange={(e) => setNote(e.target.value)} />
-          </label>
-          <label className="row">
-            <input type="checkbox" checked={routineDone} onChange={(e) => setRoutineDone(e.target.checked)} /> I did my routine
-            today
-          </label>
-          <Button onClick={saveEntry}>Save check-in</Button>
-        </section>
-
-        <section className="card skin-products">
-          <h2>
-            <Droplets size={18} /> Products
-          </h2>
-          <div className="quick-add">
-            <input value={productName} onChange={(e) => setProductName(e.target.value)} placeholder="Product name" aria-label="Product name" />
-            <select value={productKind} onChange={(e) => setProductKind(e.target.value)} aria-label="Product kind">
-              {productKinds.map((k) => (
-                <option key={k}>{k}</option>
+            Skin type
+            <select disabled={readonly} value={type} onChange={(e) => pick(e.target.value)}>
+              <option value="">Leave blank</option>
+              {Array.from(new Set([...skinTypes, ...(skin.skinType ? [skin.skinType] : [])])).map((t) => (
+                <option key={t}>{t}</option>
               ))}
             </select>
-            <Button onClick={addProduct} disabled={!productName.trim()}>
-              Add
-            </Button>
-          </div>
-          <ul className="product-list">
-            {skin.products.map((p) => (
-              <li key={p.id}>
-                <strong>{p.name}</strong>
-                <small> · {p.kind}</small>
-              </li>
-            ))}
-          </ul>
-          <h3>
-            <SunMoon size={16} /> Routine
-          </h3>
-          <div className="routine">
-            {(['morning', 'evening'] as const).map((slot) => (
-              <div key={slot}>
-                <small>{slot}</small>
-                {skin.routines
-                  .filter((r) => r.slot === slot)
-                  .map((r) => (
-                    <span key={r.id} className="pill">
-                      {skin.products.find((p) => p.id === r.productId)?.name ?? '—'}
-                    </span>
-                  ))}
-                <Button
-                  tone="text"
-                  className="small"
-                  disabled={!skin.products.length}
-                  onClick={() =>
-                    mutate((s) => ({
-                      ...s,
-                      routines: [...s.routines, { id: newId(), slot, productId: s.products[0].id }],
-                    }))
-                  }
+          </label>
+          <fieldset>
+            <legend>What would you like to track?</legend>
+            <div className="db-soft-options">
+              {Array.from(new Set([...skinConcerns, ...skin.concerns])).map((item) => (
+                <button
+                  key={item}
+                  disabled={readonly}
+                  aria-pressed={tags.includes(item)}
+                  type="button"
+                  onClick={() => choose(mixed(tags, item))}
                 >
-                  + {skin.products[0]?.name ?? 'add product first'}
-                </Button>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="card skin-trend">
-          <h2>Last 14 days</h2>
-          <div className="bars" role="img" aria-label="Skin mood over the last fourteen days">
-            {timeline.map((d) => (
-              <div key={d.day} className="bar-col" title={`${formatDate(d.day, { month: 'short', day: 'numeric' })}${d.mood ? `: ${d.mood}/5` : ': no entry'}`}>
-                <div className="bar-track">
-                  {d.mood !== undefined ? <i style={{ height: `${(d.mood / 5) * 100}%` }} /> : <i className="absent" />}
-                </div>
-                <small>{formatDate(d.day, { day: 'numeric' })}</small>
-              </div>
-            ))}
-          </div>
-          {stats.mood !== undefined && <p className="hint small">Average self-reported comfort: {stats.mood.toFixed(1)}/5</p>}
-        </section>
-
-        <section className="card skin-guide">
-          <h2>Gentle, evidence-based care</h2>
-          <img className="edu-art" src="/illustrations/skin-barrier.svg" alt="Three gentle steps: cleanse, moisturise and sunscreen" />
-          <ul>
-            {skincareGuide.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          <p className="hint small">
-            Daybloom does not diagnose acne from photos or food logs and cannot tell you what caused a breakout. If
-            anything is severe, painful, scarring or persistent, please see a qualified dermatologist.
-          </p>
-        </section>
+                  {item}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          {!readonly && (
+            <Button
+              tone="soft"
+              disabled={type === (skin.skinType ?? '') && tags === skin.concerns}
+              onClick={save}
+            >
+              Save preferences
+            </Button>
+          )}
+        </div>
+      </details>
+      <details>
+        <summary>Keeping useful notes</summary>
+        <p className="db-well-hint">
+          Record how your skin felt, what you used and anything else you noticed. A change after a new product
+          can have other explanations. Follow the product label and ask a healthcare professional about
+          persistent, painful or worsening symptoms.
+        </p>
+      </details>
+      <p className="db-well-hint">
+        Skin entries, preferences and products are part of your regular journal backup. Leave out sensitive
+        details.
+      </p>
+    </section>
+  )
+}
+function EntryEditor({
+  day,
+  current,
+  skin,
+  commit,
+  close,
+}: SkinProps & { day: string; current?: SkinEntry; close: () => void }) {
+  const { today } = useApp()
+  const [mood, rate] = useState(current?.mood)
+  const [concern, observe] = useState(current?.concern ?? '')
+  const [note, write] = useState(current?.note ?? '')
+  const [used, setProducts] = useState(current?.products ?? [])
+  const [checked, mark] = useState<(typeof status)[number][0]>(
+    current?.routineDone === undefined ? 'none' : current.routineDone ? 'yes' : 'no',
+  )
+  const [filter, search] = useState('')
+  const [limit, more] = useState(8)
+  const [error, warn] = useState('')
+  const products = skin.products.filter((p) =>
+    (p.name + ' ' + p.kind).toLowerCase().includes(filter.trim().toLowerCase()),
+  )
+  function save() {
+    const entry: SkinEntry = {
+      ...current,
+      id: current?.id ?? newId(),
+      day,
+      mood,
+      concern: concern.trim() || undefined,
+      note: note.trim() || undefined,
+      products: used,
+      routineDone: checked === 'none' ? undefined : checked === 'yes',
+    }
+    const next = recordSkin(skin, today, entry, current)
+    if (!next || !commit(next, current ? 'Observation updated' : 'Observation saved'))
+      return warn(
+        'Add at least one observation, product or routine status. Check that this date and entry are still available.',
+      )
+    close()
+  }
+  return (
+    <form
+      className="form db-skin-form"
+      aria-label="Skin observation"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save()
+      }}
+    >
+      <fieldset>
+        <legend>How did your skin feel?</legend>
+        <div className="db-soft-options">
+          {ratings.map((item, i) => (
+            <button
+              type="button"
+              key={item}
+              aria-pressed={mood === i + 1}
+              onClick={() => rate(mood === i + 1 ? undefined : i + 1)}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label>
+        What you noticed
+        <input type="text" maxLength={120} value={concern} onChange={(e) => observe(e.target.value)} />
+      </label>
+      <label>
+        Journal note
+        <textarea maxLength={2000} rows={3} value={note} onChange={(e) => write(e.target.value)} />
+      </label>
+      <p className="db-well-hint">Included in regular backups. Leave out private details.</p>
+      <fieldset>
+        <legend>Routine status (optional)</legend>
+        <Segments values={status} value={checked} label="Routine status" onChange={mark} />
+      </fieldset>
+      {skin.products.length > 0 && (
+        <fieldset className="db-used">
+          <legend>Products actually used · {used.length}</legend>
+          {skin.products.length > 8 && (
+            <label>
+              Search your shelf
+              <input
+                type="search"
+                maxLength={90}
+                value={filter}
+                onChange={(e) => {
+                  search(e.target.value)
+                  more(8)
+                }}
+              />
+            </label>
+          )}
+          {products.slice(0, limit).map((p, i) => (
+            <label className="db-tick" key={p.id + '-' + i}>
+              <input
+                type="checkbox"
+                checked={used.includes(p.id)}
+                onChange={() => setProducts(mixed(used, p.id))}
+              />
+              {p.name}
+            </label>
+          ))}
+          {!products.length && <p className="db-well-hint">No matching product.</p>}
+          {products.length > limit && (
+            <Button tone="text" onClick={() => more(limit + 8)}>
+              Show more products
+            </Button>
+          )}
+        </fieldset>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="db-well-actions">
+        <Button type="submit">
+          <Check size={16} />
+          Save observation
+        </Button>
+        <Button tone="text" onClick={close}>
+          Cancel
+        </Button>
       </div>
+    </form>
+  )
+}
+
+function DayLog(props: SkinProps & { day: string }) {
+  const { day, skin, commit, readonly } = props
+  const { today } = useApp()
+  const [edit, choose] = useState<SkinEntry | 'new'>()
+  const [limit, more] = useState(5)
+  const notes = skin.entries.filter((e) => e.day === day).reverse()
+  return (
+    <section className="card db-skin-day">
+      <CardTitle icon={NotebookPen} tone="orange" title={'Journal · ' + label(day)} />
+      {edit ? (
+        <EntryEditor
+          {...props}
+          current={edit === 'new' ? undefined : edit}
+          close={() => {
+            choose(undefined)
+            more(5)
+          }}
+        />
+      ) : (
+        <>
+          {!notes.length && (
+            <p className="db-well-hint">
+              No observations yet. You can record just how your skin felt, or add a note and the products you
+              used.
+            </p>
+          )}
+          {!readonly && (
+            <div className="db-well-actions">
+              <Button onClick={() => choose('new')}>
+                <Plus size={16} />
+                Add observation
+              </Button>
+            </div>
+          )}
+          {notes.slice(0, limit).map((entry, i) => (
+            <article key={entry.id + '-' + i} className="db-skin-item">
+              <h3>{entry.mood ? ratings[entry.mood - 1] : 'Observation ' + (notes.length - i)}</h3>
+              {entry.concern && <p>{entry.concern}</p>}
+              {entry.routineDone !== undefined && (
+                <small>Routine · {entry.routineDone ? 'Done' : 'Skipped'}</small>
+              )}
+              {entry.products.length > 0 && (
+                <p className="db-well-hint">
+                  Used ·{' '}
+                  {entry.products
+                    .map((id) => skin.products.find((p) => p.id === id)?.name ?? 'Unavailable product')
+                    .join(', ')}
+                </p>
+              )}
+              {entry.note && (
+                <details>
+                  <summary>Read note</summary>
+                  <p>{entry.note}</p>
+                </details>
+              )}
+              {!readonly && (
+                <div className="db-well-actions">
+                  <Button tone="soft" onClick={() => choose(entry)}>
+                    <Pencil size={15} />
+                    Edit observation
+                  </Button>
+                  <DeleteControl
+                    label="Delete observation"
+                    onDelete={() => commit(recordSkin(skin, today, undefined, entry), 'Observation removed')}
+                  />
+                </div>
+              )}
+            </article>
+          ))}
+          {notes.length > limit && (
+            <Button tone="text" onClick={() => more(limit + 5)}>
+              Show earlier observations
+            </Button>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+function SkinHistory({ skin, day, select }: { skin: SkinState; day: string; select: (day: string) => void }) {
+  const review = skinReview(skin, day)
+  const counts = new Map<string, number>()
+  for (const r of review.recent) counts.set(r.day, (counts.get(r.day) ?? 0) + 1)
+  const dates = Array.from(counts.keys())
+  return (
+    <section className="card db-skin-review">
+      <CardTitle icon={Heart} title="Last 14 days" tone="coral" />
+      <dl className="db-skin-counts">
+        <div>
+          <dt>Days logged</dt>
+          <dd>{review.days}</dd>
+        </div>
+        <div>
+          <dt>Routine done</dt>
+          <dd>
+            {review.completed} {review.completed === 1 ? 'day' : 'days'}
+          </dd>
+        </div>
+      </dl>
+      <p className="db-well-hint">
+        {review.mean === undefined
+          ? 'No comfort ratings yet.'
+          : 'Mean comfort ' +
+            review.mean.toFixed(1) +
+            ' / 5 across ' +
+            review.ratings +
+            ' ' +
+            (review.ratings === 1 ? 'rating.' : 'ratings.')}{' '}
+        Only days you explicitly marked done count.
+      </p>
+      {!!dates.length && (
+        <details>
+          <summary>Review recorded dates</summary>
+          {dates.map((d) => (
+            <button className="db-skin-date" type="button" key={d} onClick={() => select(d)}>
+              {label(d)} · {counts.get(d)} {counts.get(d) === 1 ? 'entry' : 'entries'}
+            </button>
+          ))}
+        </details>
+      )}
+    </section>
+  )
+}
+export function SkinPage({ panels }: { panels?: React.ReactNode }) {
+  const { data, today, update, toast, navigate, sample } = useApp()
+  const [view, choose] = useState<(typeof views)[number][0]>('journal')
+  const [selected, pick] = useState('')
+  const day = selected || today
+  const skin = data.life?.skin
+  if (!skin)
+    return (
+      <p className="card" role="alert">
+        Open a current journal to use Skin.
+      </p>
+    )
+  function commit(next: SkinState | undefined, message: string) {
+    if (sample || !skin) return false
+    const change = writeSkin(skin, next)
+    if (!change) {
+      toast('No change saved. Check the fields and available space.')
+      return false
+    }
+    update(change.apply)
+    toast(message, () => update(change.undo))
+    return true
+  }
+  const props = { skin, commit, readonly: sample }
+  return (
+    <div className="page db-well-page db-skin-page">
+      <header className="page-head">
+        <div>
+          <h1>Skin</h1>
+          <p>Comfort, products and routines</p>
+        </div>
+        <LinkButton onClick={() => navigate('health')}>Health</LinkButton>
+      </header>
+      {panels}
+      <div className="db-skin-tabs">
+        <Segments values={views} value={view} onChange={choose} label="Skin tools" />
+      </div>
+      {sample && <p className="db-well-hint">Switch to your journal to make changes.</p>}
+      {view === 'journal' ? (
+        <>
+          <div className="toolbar spread">
+            <DateSwitch value={day} onChange={pick} />
+            {day !== today && (
+              <LinkButton arrow={false} onClick={() => pick('')}>
+                Back to today
+              </LinkButton>
+            )}
+          </div>
+          <div className="page-grid">
+            <div className="stack">
+              <div className="db-well-split db-skin-lead">
+                <div>
+                  <h2>Check in with your skin</h2>
+                  <p>A simple record of how it felt and what you used.</p>
+                </div>
+                <WellnessArt scene="care" />
+              </div>
+              <DayLog {...props} day={day} key={day} />
+            </div>
+            <div className="stack">
+              <SkinHistory
+                skin={skin}
+                day={day}
+                select={(d) => {
+                  pick(d)
+                  document.querySelector('.db-skin-day')?.scrollIntoView({ block: 'start' })
+                }}
+              />
+              <Profile key={JSON.stringify([skin.skinType, skin.concerns])} {...props} />
+            </div>
+          </div>
+        </>
+      ) : view === 'shelf' ? (
+        <div className="page-grid">
+          <ProductShelf {...props} onPlan={() => choose('routines')} />
+          <section className="card db-shelf-about">
+            <div className="db-well-split">
+              <div>
+                <CardTitle icon={SunMoon} tone="orange" title="Plan a routine" />
+                <p className="db-well-hint">
+                  Choose steps for morning and evening. The journal only counts products you mark as used.
+                </p>
+              </div>
+              <WellnessArt scene="care" />
+            </div>
+            <div className="db-well-actions">
+              <Button tone="soft" onClick={() => choose('routines')}>
+                Open routines
+              </Button>
+            </div>
+          </section>
+        </div>
+      ) : (
+        <>
+          <p className="db-well-hint db-routine-note">
+            Arrange the products on your shelf. This plan doesn’t mark any steps complete. Step notes appear
+            in regular backups.
+          </p>
+          <Routines {...props} goToShelf={() => choose('shelf')} />
+        </>
+      )}
     </div>
   )
 }

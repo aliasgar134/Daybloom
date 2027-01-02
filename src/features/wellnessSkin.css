@@ -1,0 +1,181 @@
+.db-skin-tabs {
+  max-width: 36rem;
+  margin: 0.9rem 0;
+}
+.db-skin-page .db-skin-tabs .segments,
+.db-skin-form .segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.db-skin-page .segments button {
+  min-height: 44px;
+  min-width: 0;
+  white-space: normal;
+  font-size: 0.93rem;
+  padding: 0.5rem 0.66rem;
+  line-height: 1.35;
+}
+.db-skin-page .db-skin-lead {
+  border-radius: var(--round);
+  padding: 1.24rem 1.4rem;
+  background: linear-gradient(115deg, #fff2df, #fff7ef);
+  color: #703e21;
+}
+.db-skin-lead h2,
+.db-skin-bar h2 {
+  font: 710 1.32rem/1.22 var(--title);
+  letter-spacing: -0.032em;
+}
+.db-skin-lead p {
+  font-size: 0.96rem;
+  margin-top: 0.43rem;
+}
+.db-skin-page .db-skin-day {
+  scroll-margin-top: 245px;
+}
+.db-skin-page .form {
+  margin-top: 0.9rem;
+}
+.db-skin-page fieldset {
+  margin: 0;
+}
+.db-skin-page .db-skin-bar,
+.db-step-title {
+  display: flex;
+  gap: 0.66rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.db-skin-page .db-skin-bar {
+  justify-content: space-between;
+}
+.db-skin-item {
+  padding-top: 0.92rem;
+  border-top: 1px solid var(--well-line);
+  margin-top: 1rem;
+}
+.db-skin-item small {
+  color: var(--well-muted);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  display: block;
+}
+.db-skin-item h3 {
+  margin: 0.28rem 0;
+}
+.db-skin-page details p {
+  white-space: pre-wrap;
+}
+.db-skin-page .db-routine-note {
+  margin: 0.9rem 0;
+}
+.db-skin-profile details,
+.db-skin-review details {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--well-line);
+}
+.db-skin-page .db-used {
+  padding: 0.86rem 1rem;
+  background: var(--well-mist);
+  border-radius: 1rem;
+}
+.db-used .db-tick {
+  font-weight: 550;
+  line-height: 1.4;
+}
+.db-skin-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.74rem;
+  margin: 1rem 0 0;
+}
+.db-skin-counts div {
+  padding: 0.77rem 1rem;
+  border-radius: 1rem;
+  background: var(--well-peach);
+  color: #713b1a;
+}
+.db-skin-counts div:nth-child(2) {
+  background: var(--well-mist);
+  color: var(--deep);
+}
+.db-skin-counts dt {
+  font-size: 0.9rem;
+}
+.db-skin-counts dd {
+  font: 730 1.3rem/1.35 var(--title);
+  margin: 0.35rem 0 0;
+}
+.db-skin-page .db-skin-date {
+  display: block;
+  width: 100%;
+  text-align: left;
+  color: var(--green);
+  border-top: 1px solid var(--well-line);
+  min-height: 44px;
+  padding: 0.5rem 0.2rem;
+  line-height: 1.35;
+}
+.db-step-title > span {
+  display: grid;
+  place-items: center;
+  color: var(--deep);
+  font-weight: 700;
+  background: #ebf3e7;
+  min-width: 2rem;
+  height: 2rem;
+  border-radius: 1rem;
+}
+.db-skin-page .db-well-actions .icon-button {
+  height: 44px;
+  width: 44px;
+  background: var(--well-mist);
+}
+.db-skin-page .db-well-actions > .delete-text,
+.db-skin-page .db-well-actions > .delete-confirm {
+  min-height: 44px;
+}
+.db-skin-page .db-well-actions details[open] {
+  width: 100%;
+}
+.db-skin-item .db-well-actions details[open] .btn {
+  margin-top: 0.84rem;
+}
+.db-skin-page .db-well-actions details > summary {
+  color: #8a392d;
+}
+.db-skin-page .db-well-actions details > summary::marker {
+  color: #8a392d;
+}
+.db-skin-page .db-step-editor select {
+  width: 100%;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .db-skin-page .db-skin-lead {
+    padding: 1.15rem;
+  }
+  .db-skin-lead h2 {
+    font-size: 1.22rem;
+  }
+  .db-skin-page .segments button {
+    font-size: 0.88rem;
+    padding: 0.5rem 0.26rem;
+  }
+}
+@container (max-width:18rem) {
+  .db-skin-counts,
+  .db-skin-page .segments,
+  .db-skin-page .db-skin-tabs .segments {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-skin-page .db-skin-tabs .segments button,
+  .db-skin-form .segments button {
+    width: 100%;
+  }
+  .db-skin-page .db-skin-day {
+    scroll-margin-top: 55vh;
+  }
+}

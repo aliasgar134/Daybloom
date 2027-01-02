@@ -124,6 +124,17 @@
 .db-wind-down .form {
   margin-top: 0.98rem;
 }
+.db-night-editor .segments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+}
+.db-night-editor .segments button {
+  font-size: 0.93rem;
+  white-space: normal;
+  line-height: 1.4;
+  min-height: 44px;
+}
 .db-night-editor legend,
 .db-well-page .form > label,
 .db-form-grid label {
