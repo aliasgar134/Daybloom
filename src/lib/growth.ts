@@ -235,7 +235,7 @@ export function habitStats(h: Habit, today: string) {
     average: logged ? total / logged : 0,
   }
 }
-function resultOf(h: Habit, day: string) {
+function resultOf(h: Habit, day: string): 'done' | 'miss' | 'part' | 'rest' | 'pause' | 'open' {
   const log = h.entries[day]
   if (log?.rest) return 'rest'
   if (log?.value != null) {
@@ -249,7 +249,7 @@ function resultOf(h: Habit, day: string) {
   if (h.pauses.some((p) => p.start <= day && (!p.end || day <= p.end))) return 'pause'
   return 'open'
 }
-export function mark(h: Habit, day: string) {
+export function mark(h: Habit, day: string): 'off' | ReturnType<typeof resultOf> {
   return isScheduled(h, day) ? resultOf(h, day) : 'off'
 }
 export function logHabit(h: Habit, day: string, log: HabitLog) {

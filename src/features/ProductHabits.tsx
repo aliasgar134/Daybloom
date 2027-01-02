@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Flower2, Plane, Bed, Sun, Undo2 } from 'lucide-react'
 import { useApp } from '../lib/context.tsx'
-import { dateOf, formatDate, offset } from '../lib/dates.ts'
+import { formatDate, offset } from '../lib/dates.ts'
 import { goalOn, type Habit } from '../lib/growth.ts'
 import { applyHabitEdits, habitRewards, historyMonth, restEdits } from '../lib/productHabits.ts'
 import './productHabits.css'
