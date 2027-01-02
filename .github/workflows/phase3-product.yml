@@ -1,0 +1,57 @@
+name: Daybloom product checks
+on:
+  push:
+    branches:
+      - candidate/daybloom-phase3-product
+permissions:
+  contents: read
+concurrency:
+  group: daybloom-phase3-product
+  cancel-in-progress: false
+jobs:
+  product:
+    if: github.repository == 'aliasgar134/Daybloom' && github.ref == 'refs/heads/candidate/daybloom-phase3-product'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Clean install
+        id: dependencies
+        run: npm ci
+      - name: Typecheck
+        if: always() && steps.dependencies.outcome == 'success'
+        run: npm run typecheck
+      - name: Unit and restore tests
+        if: always() && steps.dependencies.outcome == 'success'
+        run: npm test
+      - name: Build web app and offline assets
+        id: build
+        if: always() && steps.dependencies.outcome == 'success'
+        run: npm run build
+      - name: Install Playwright Chromium
+        if: always() && steps.build.outcome == 'success'
+        id: browser
+        run: ./node_modules/.bin/playwright install chromium
+      - name: Mobile and desktop product journeys
+        if: always() && steps.browser.outcome == 'success'
+        run: |
+          if test -f tests/productJourneys.spec.ts; then
+            npm run test:e2e -- tests/productJourneys.spec.ts
+          else
+            npm run test:e2e -- tests/journal.spec.ts -g 'yearly goal|avoid slips|repeat a weekly'
+          fi
+      - name: Upload synthetic browser evidence
+        if: always() && steps.browser.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: product-screens-${{ github.sha }}
+          path: |
+            test-results/**/*.png
+            product-evidence/*.png
+          retention-days: 5
+          if-no-files-found: warn
