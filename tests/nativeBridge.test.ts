@@ -74,3 +74,15 @@ test('repeated daily totals share one stable id, reordered columns do not change
   assert.equal(file.records[0].value, 4400)
   assert.ok(file.skipped > 0)
 })
+
+test('each HealthReader grant and evidence key is the actual manifest suffix consumed by Devices', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { healthPermissionFacts } = await import('../src/lib/privacyFacts.ts')
+  const reader = readFileSync(
+    new URL('../android/src/app/daybloom/HealthReader.java', import.meta.url),
+    'utf8',
+  )
+  const keys = Array.from(reader.matchAll(/\b([A-Z_]+)\(HealthPermissions.READ_([A-Z_]+)\)/g))
+  assert.deepEqual(keys.map((m) => m[2]).sort(), healthPermissionFacts.map((f) => f.id.slice(5)).sort())
+  for (const [, wire, permission] of keys) assert.equal(wire, permission)
+})

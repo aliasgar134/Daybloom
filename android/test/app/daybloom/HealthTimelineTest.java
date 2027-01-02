@@ -79,6 +79,13 @@ public final class HealthTimelineTest {
         eq(80 * 60000L, activity.summary().covered, "clipped exercise union");
         eq(2, activity.summary().periods, "retain real gap");
 
+        java.util.List<Map<String,Object>> windows = activity.summary().exerciseWindows();
+        eq(2, windows.size(), "one workout per continuous span");
+        eq(at(0).toString(), windows.get(0).get("start"), "clip left activity edge");
+        eq(at(70).toString(), windows.get(0).get("end"), "merge overlap");
+        eq(70, windows.get(0).get("minutes"), "combined minutes");
+        eq(10, windows.get(1).get("minutes"), "clip right edge");
+        eq(0, new HealthTimeline(at(0),at(9)).summary().exerciseWindows().size(), "missing activity");
         HealthSamples samples = new HealthSamples(start, at(60), 25, 260);
         samples.add(watch, at(-1), 77);
         samples.add(watch, at(60), 99);

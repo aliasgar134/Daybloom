@@ -1,392 +1,721 @@
-import { healthPermissionFacts } from '../lib/privacyFacts.ts'
-import { useEffect, useMemo, useState } from 'react'
-import { Activity, CheckCircle2, CircleAlert, HeartPulse, RefreshCw, Watch } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Check, ChevronLeft, ChevronRight, FileUp, HeartPulse, LockKeyhole, Undo2, Watch } from 'lucide-react'
 import { Button } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { offset, formatDate } from '../lib/dates.ts'
-import { mergeWearableRecords, recordsFromHealthCapture, sleepRecordFromCapture, wearableMetrics, wearableTrend, type HealthCaptureResult } from '../lib/maintenance.ts'
+import { formatDate, lastDays, offset, waterAmount } from '../lib/dates.ts'
 import { newId } from '../lib/model.ts'
-import type { WearableConnection, WearableRecord } from '../lib/life.ts'
-import { device, healthConnect, healthSupported } from '../lib/device.ts'
-import { csvToWearableRecords } from '../lib/healthCsv.ts'
+import type { WearableRecord } from '../lib/life.ts'
+import { device, grantedHealth, healthSupported } from '../lib/device.ts'
+import { healthPermissionFacts } from '../lib/privacyFacts.ts'
+import { csvToWearableRecords, healthCsvMax } from '../lib/healthCsv.ts'
+import {
+  manualSteps,
+  metricNames,
+  planImport,
+  readCapture,
+  undoImport,
+  type ReadingReview,
+} from '../lib/healthReview.ts'
+import styles from './Wearables.module.css'
 
-const metricLabels: Record<string, { label: string; unit: string }> = {
-  steps: { label: 'Steps', unit: 'steps' },
-  distance: { label: 'Distance', unit: 'km' },
-  'active-calories': { label: 'Active calories', unit: 'kcal' },
-  'total-calories': { label: 'Total calories', unit: 'kcal' },
-  'heart-rate': { label: 'Heart rate', unit: 'bpm' },
-  'resting-heart-rate': { label: 'Resting heart rate', unit: 'bpm' },
-  hrv: { label: 'Heart-rate variability', unit: 'ms' },
-  stress: { label: 'Stress (vendor estimate)', unit: '' },
-  spo2: { label: 'Blood oxygen', unit: '%' },
-  sleep: { label: 'Sleep', unit: 'min' },
-  'sleep-stages': { label: 'Sleep stages', unit: 'min' },
-  movement: { label: 'Movement minutes', unit: 'min' },
-  workout: { label: 'Workout minutes', unit: 'min' },
+const shortDate = (day: string) => formatDate(day, { month: 'short', day: 'numeric', year: 'numeric' })
+const showValue = (r: WearableRecord) =>
+  r.value.toLocaleString('en-US', { maximumFractionDigits: 6 }) + (r.unit === 'percent' ? '%' : ' ' + r.unit)
+const source = (r: WearableRecord) =>
+  r.id.startsWith('manual:csv:') ? 'CSV · ' + r.device : r.device || r.source
+const noAccess = 'Access changed. Read again to review the types you still allow.'
+const denied = 'No access to those readings. You can still enter steps or choose a CSV.'
+const unavailable = 'Couldn’t read Health Connect. Check your access or try another day.'
+type Plan = ReturnType<typeof planImport>
+
+type Selection = { excluded: Set<string>; toggle: (id: string) => void }
+type OnRemove = (record: WearableRecord) => void
+function Readings({
+  records,
+  selection,
+  remove,
+}: {
+  records: WearableRecord[]
+  selection?: Selection
+  remove?: OnRemove
+}) {
+  const [deleting, setDeleting] = useState<WearableRecord>()
+  const [page, setPage] = useState(0)
+  const at = Math.min(page, Math.max(0, Math.ceil(records.length / 7) - 1)) * 7
+  return (
+    <>
+      <ul className={styles.list}>
+        {records.slice(at, at + 7).map((r) => (
+          <li key={r.id}>
+            <div>
+              <strong>{metricNames[r.metric] || r.metric}</strong>
+              <small>
+                {shortDate(r.day)} · {source(r)}
+              </small>
+              {r.end && (
+                <small>
+                  {r.start.replace('T', ' ')} – {r.end.replace('T', ' ')}
+                </small>
+              )}
+            </div>
+            <b>{showValue(r)}</b>
+            {selection && (
+              <label className={styles.choose}>
+                <input
+                  type="checkbox"
+                  checked={!selection.excluded.has(r.id)}
+                  aria-label={'Include ' + (metricNames[r.metric] || r.metric) + ' · ' + shortDate(r.day)}
+                  onChange={() => selection.toggle(r.id)}
+                />
+                Include
+              </label>
+            )}
+            {remove && (
+              <Button
+                tone="text"
+                aria-label={'Remove ' + (metricNames[r.metric] || r.metric) + ' · ' + shortDate(r.day)}
+                onClick={() => setDeleting(r)}
+              >
+                Remove
+              </Button>
+            )}
+            {deleting === r && remove && (
+              <div className={styles.confirm}>
+                <p>Remove this reading from Devices? Check-ins and sleep logs will stay unchanged.</p>
+                <div className={styles.actions}>
+                  <Button
+                    tone="danger"
+                    onClick={() => {
+                      remove(r)
+                      setDeleting(undefined)
+                    }}
+                  >
+                    Remove reading
+                  </Button>
+                  <Button tone="outline" onClick={() => setDeleting(undefined)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {records.length > 7 && (
+        <div className={styles.pager}>
+          <Button
+            tone="pale"
+            disabled={!at}
+            onClick={() => setPage(at / 7 - 1)}
+            aria-label="Previous readings"
+          >
+            <ChevronLeft size={18} />
+          </Button>
+          <small aria-live="polite">
+            {at + 1}–{Math.min(records.length, at + 7)} of {records.length}
+          </small>
+          <Button
+            tone="pale"
+            disabled={at + 7 >= records.length}
+            onClick={() => setPage(at / 7 + 1)}
+            aria-label="Next readings"
+          >
+            <ChevronRight size={18} />
+          </Button>
+        </div>
+      )}
+    </>
+  )
 }
 
-const vendors: { kind: WearableConnection['kind']; label: string; note: string }[] = [
-  {
-    kind: 'honor',
-    label: 'HONOR Watch (HONOR Health)',
-    note: 'Reads exported data that HONOR Health writes to Health Connect. Daybloom never pairs Bluetooth itself.',
-  },
-  {
-    kind: 'redmi',
-    label: 'Redmi Watch / Mi Fitness',
-    note: 'Reads the data Mi Fitness shares with Health Connect, when your region and model support it.',
-  },
-  {
-    kind: 'health-connect',
-    label: 'Health Connect',
-    note: 'Android’s shared health store. Choose which data types you allow.',
-  },
-  {
-    kind: 'manual',
-    label: 'Manual or exported file',
-    note: 'Enter numbers yourself or import a CSV export from a supported app.',
-  },
-]
-
-export function WearablesPage({ panels }: { panels?: React.ReactNode }) {
-  const { data, update, today, toast, sample, sync, syncing } = useApp()
-  const wearables = data.life?.wearables ?? { connections: [], records: [], enabled: false }
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => offset(today, -6 + i)), [today])
-  const [expanded, setExpanded] = useState<string>('')
-  const [importNotice, setImportNotice] = useState('')
-  const [lastImport, setLastImport] = useState(0)
-  const healthy = useMemo(() => (healthConnect ? healthConnect.permissions() : []), [])
-  const bridge = healthSupported
-
-  function mutate(fn: (w: typeof wearables) => typeof wearables) {
-    if (sample) return toast('Sample space is read-only.')
-    update((d) => (d.life ? { ...d, life: { ...d.life, wearables: fn(d.life.wearables) } } : d))
-  }
-  useEffect(() => {
-    function receive(event: Event) {
-      const info = (event as CustomEvent<HealthCaptureResult>).detail
-      if (!info) return
-      setLastImport(Date.now())
-      const records = recordsFromHealthCapture(today, info)
-      if (!records.length) {
-        setImportNotice(
-          info.error === 'permission'
-            ? 'Health Connect did not allow the reading. Nothing was saved.'
-            : 'No watch readings found for today. Nothing was saved.',
-        )
-        return
-      }
-      mutate((w) => {
-        const merged = mergeWearableRecords(w.records, records)
-        return {
-          ...w,
-          enabled: true,
-          records: merged.records,
-          connections: w.connections.map((c) =>
-            c.kind === 'health-connect' || c.kind === 'honor' || c.kind === 'redmi'
-              ? { ...c, connected: true, lastSync: Date.now(), error: undefined }
-              : c,
-          ),
-        }
-      })
-      const night = sleepRecordFromCapture(today, info)
-      update((d) => {
-        const health = { ...d.health }
-        const patch: typeof health[string] & { wake?: string } = { ...health[today] }
-        if (info.steps !== undefined) patch.steps = info.steps
-        if (info.water !== undefined) patch.water = info.water
-        if (info.sleep !== undefined) patch.sleep = info.sleep
-        if (info.sleepEnd) patch.wake = info.sleepEnd.slice(11, 16)
-        health[today] = patch
-        let life = d.life
-        if (life && night) {
-          const existing = (life.sleep[today] ?? []).filter((r) => r.id !== night.id)
-          life = { ...life, sleep: { ...life.sleep, [today]: [...existing, night] } }
-        }
-        return { ...d, health, life }
-      })
-      setImportNotice(`${records.length} reading${records.length > 1 ? 's' : ''} saved from Health Connect with source and time.`)
-    }
-    window.addEventListener('bloom-health', receive)
-    return () => window.removeEventListener('bloom-health', receive)
+function History({
+  records,
+  today,
+  remove,
+}: {
+  records: WearableRecord[]
+  today: string
+  remove?: OnRemove
+}) {
+  const [filter, setFilter] = useState('')
+  const byDate = useMemo(() => [...records].sort((a, b) => b.day.localeCompare(a.day)), [records])
+  const options = useMemo(() => [...new Set(byDate.map((r) => r.metric))], [byDate])
+  const metric = options.includes(filter) ? filter : options[0]
+  const selected = useMemo(() => byDate.filter((r) => r.metric === metric), [byDate, metric])
+  // No interpolation, no second aggregation of old multi-source totals.
+  // Show the individual values below if a day has incompatible units or sources.
+  const recent = lastDays(today, 7).map((day) => {
+    const rows = selected.filter((r) => r.day === day)
+    return { day, row: rows.length === 1 ? rows[0] : undefined, ambiguous: rows.length > 1 }
   })
-  useEffect(() => {
-    function receive(event: Event) {
-      const info = (event as CustomEvent<{ text?: string; name?: string; error?: string }>).detail
-      setLastImport(Date.now())
-      if (!info?.text) {
-        setImportNotice(info?.error === 'unreadable' ? 'That file could not be read.' : 'Import cancelled.')
-        return
-      }
-      const parsed = csvToWearableRecords(info.text, 'manual', info.name || 'Exported file')
-      if (parsed.error) {
-        setImportNotice(parsed.error)
-        return
-      }
-      mutate((w) => ({ ...w, enabled: true, records: mergeWearableRecords(w.records, parsed.records).records }))
-      setImportNotice(`${parsed.records.length} reading(s) imported${parsed.skipped ? `, ${parsed.skipped} skipped` : ''}. Source and day are kept with each value.`)
-    }
-    window.addEventListener('bloom-importFile', receive)
-    return () => window.removeEventListener('bloom-importFile', receive)
-  })
-  function readFromHealthConnect() {
-    if (!healthSupported) {
-      setImportNotice('Health Connect is not available on this device or Android version.')
-      return
-    }
-    setImportNotice('Waiting for Health Connect…')
-    try {
-      device?.importHealth(today)
-    } catch {
-      setImportNotice('Health Connect could not be opened.')
-    }
-  }
-  function importFile() {
-    if (!device?.importFile) {
-      setImportNotice('Choose a CSV file with the standard file picker on this device instead.')
-      return
-    }
-    device.importFile('text/csv')
-  }
-  function connect(kind: WearableConnection['kind'], label: string) {
-    if (kind === 'health-connect' || kind === 'honor' || kind === 'redmi') {
-      // Connecting is only truthful when the platform bridge says it is allowed.
-      const allowed = healthy.length > 0
-      if (!allowed) {
-        mutate((w) => ({
-          ...w,
-          connections: [
-            ...w.connections.filter((c) => c.kind !== kind),
-            { id: newId(), kind, label, connected: false, error: 'Health Connect is not permitted on this device yet.', metrics: [] },
-          ],
-        }))
-        toast('Not connected — Health Connect permission is missing')
-        return
-      }
-    }
-    mutate((w) => ({
-      ...w,
-      enabled: true,
-      connections: [
-        ...w.connections.filter((c) => c.kind !== kind),
-        { id: newId(), kind, label, connected: true, lastSync: Date.now(), metrics: [...wearableMetrics], deviceModel: kind === 'manual' ? 'Manual entry' : undefined },
-      ],
-    }))
-    if (kind !== 'manual') sync()
-    toast(kind === 'manual' ? 'Manual entry enabled' : 'Connection opened in Health Connect')
-  }
-  function disconnect(kind: WearableConnection['kind']) {
-    mutate((w) => ({ ...w, connections: w.connections.filter((c) => c.kind !== kind) }))
-    toast('Disconnected in Daybloom. Your watch is untouched.')
-  }
-  function addManual() {
-    const valueRaw = window.prompt('Steps today?')
-    const steps = Number(valueRaw)
-    if (!valueRaw || !Number.isFinite(steps) || steps <= 0) return
-    const record: WearableRecord = {
-      id: newId(),
-      source: 'manual',
-      metric: 'steps',
-      day: today,
-      start: `${today}T00:00:00`,
-      end: `${today}T23:59:00`,
-      value: Math.round(steps),
-      unit: 'steps',
-      device: 'Manual entry',
-    }
-    mutate((w) => ({ ...w, enabled: true, records: mergeWearableRecords(w.records, [record]).records }))
-    update((d) => ({ ...d, health: { ...d.health, [today]: { ...d.health[today], steps: Math.round(steps) } } }))
-    toast('Steps saved')
-  }
-
+  const unit = selected[0]?.unit
+  const max = Math.max(1, ...recent.map(({ row }) => (row && row.unit === unit ? row.value : 0)))
   return (
-    <div className="page wearables-page">
-      <header className="page-head">
+    <section className={styles.card}>
+      <div className={styles.tag}>
+        <Watch aria-hidden="true" size={18} /> Saved readings
+      </div>
+      {records.length ? (
+        <>
+          <label className={styles.field}>
+            Measurement
+            <select value={metric} onChange={(e) => setFilter(e.target.value)}>
+              {options.map((o) => (
+                <option key={o} value={o}>
+                  {metricNames[o] || o}
+                </option>
+              ))}
+            </select>
+          </label>
+          <h2>Last seven days</h2>
+          <ul className={styles.graph} aria-label="Readings for the past week">
+            {recent.map(({ day, row, ambiguous }) => {
+              const known = row?.unit === unit && row !== undefined
+              const text = known ? showValue(row) : ambiguous || row ? 'See readings' : 'No reading'
+              return (
+                <li key={day} aria-label={shortDate(day) + ' · ' + text} title={text}>
+                  <div aria-hidden="true">
+                    {known ? (
+                      row.value === 0 ? (
+                        '0'
+                      ) : (
+                        <i style={{ height: Math.max(1, (row.value * 100) / max) + '%' }} />
+                      )
+                    ) : ambiguous || row ? (
+                      '*'
+                    ) : (
+                      '–'
+                    )}
+                  </div>
+                  <span aria-hidden="true">{formatDate(day, { day: 'numeric' })}</span>
+                </li>
+              )
+            })}
+          </ul>
+          <p className={styles.help}>
+            Bars in {unit}. A dash means no reading.{' '}
+            {recent.some((r) => r.ambiguous || (r.row && r.row.unit !== unit)) &&
+              'An asterisk marks multiple readings or a different unit. See each value below.'}
+          </p>
+          <Readings key={metric} records={selected} remove={remove} />
+        </>
+      ) : (
+        <>
+          <h2>Your first reading</h2>
+          <p>
+            After you approve an import, you’ll see each value, source and date here. A missing day stays
+            blank.
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+export function WearablesPage({ panels }: { panels?: ReactNode }) {
+  const { data, update, today, sample } = useApp()
+  const [chosen, setDay] = useState('')
+  const day = chosen || today
+  const [grants, setGrants] = useState(grantedHealth)
+  const [steps, setSteps] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [review, setReview] = useState<ReadingReview>()
+  const [last, setLast] = useState<Plan>()
+  const [removed, setRemoved] = useState<{ prior: WearableRecord[]; remaining: WearableRecord[] }>()
+  const [excluded, setExcluded] = useState(new Set<string>())
+  function toggle(id: string) {
+    setExcluded((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const request = useRef<{ id: string; day: string; timeout: number } | undefined>(undefined)
+  const file = useRef<HTMLInputElement>(null)
+  const pendingFile = useRef<FileReader | undefined>(undefined)
+  const preview = useRef<HTMLDialogElement>(null)
+  const supported = healthSupported && !!device?.importHealthFor
+  const saved = data.life?.wearables
+  const sync = saved?.connections.find((c) => c.kind === 'health-connect')?.lastSync
+  const result = useMemo(() => (review ? planImport(data, review, Date.now()) : undefined), [data, review])
+  const quantity =
+    (result?.accepted.filter((r) => !excluded.has(r.id)).length ?? 0) +
+    Number(result?.water !== undefined && !excluded.has('water'))
+  const inRange = day >= offset(today, -29) && day <= today
+  const disabled = busy || sample
+
+  function clearRequest() {
+    window.clearTimeout(request.current?.timeout)
+    request.current = undefined
+    pendingFile.current?.abort()
+    pendingFile.current = undefined
+  }
+  function cancel() {
+    clearRequest()
+    setBusy(false)
+    setReview(undefined)
+    setMessage('')
+    setExcluded(new Set())
+  }
+  // The shared capture bar can occupy most of a narrow screen at 200%
+  // text. Keep the decision in the top layer with its own scroll area.
+  useEffect(() => {
+    const dialog = preview.current
+    if (!review || !dialog) return
+    dialog.showModal()
+    dialog.querySelector('h2')?.focus({ preventScroll: true })
+    dialog.scrollTop = 0
+    return () => dialog.close()
+  }, [review, result?.added])
+  useEffect(() => {
+    function refresh() {
+      const allowed = grantedHealth()
+      setGrants(allowed)
+      if (review?.permissions?.some((p) => !allowed?.includes(p))) {
+        setReview(undefined)
+        setMessage(noAccess)
+      }
+    }
+    window.addEventListener('focus', refresh)
+    window.addEventListener('bloom-resume', refresh)
+    window.addEventListener('bloom-permission', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('bloom-resume', refresh)
+      window.removeEventListener('bloom-permission', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [review])
+  useEffect(() => {
+    function receive(e: Event) {
+      const current = request.current
+      if (!(e instanceof CustomEvent) || !current || current.day !== day || sample) return
+      const raw = e.detail
+      if (raw?.requestId !== current.id || raw?.date !== day) return
+      clearRequest()
+      setBusy(false)
+      const allowed = grantedHealth()
+      setGrants(allowed)
+      const draft = readCapture(day, raw, allowed ?? [])
+      if (!draft.records.length && draft.water === undefined) {
+        setMessage(
+          !allowed?.length || raw.error === 'permission'
+            ? denied
+            : raw.error
+              ? unavailable
+              : 'No readings found. Check your watch app’s sharing settings or choose another day.',
+        )
+      } else setReview(draft)
+    }
+    window.addEventListener('bloom-healthReview', receive)
+    return () => {
+      window.removeEventListener('bloom-healthReview', receive)
+      clearRequest()
+    }
+  }, [day, sample])
+  useEffect(() => {
+    cancel()
+    setLast(undefined)
+    setRemoved(undefined)
+  }, [sample, today])
+
+  function read() {
+    if (disabled || !inRange || !device?.importHealthFor) return
+    cancel()
+    const id = newId()
+    setBusy(true)
+    request.current = {
+      id,
+      day,
+      timeout: window.setTimeout(() => {
+        cancel()
+        setMessage('No reply from Health Connect. Try again when you’re ready.')
+      }, 120000),
+    }
+    try {
+      device.importHealthFor(day, id)
+    } catch {
+      cancel()
+      setMessage(unavailable)
+    }
+  }
+  function chooseCsv(picked: File) {
+    if (disabled) return
+    cancel()
+    if (picked.size > healthCsvMax || !/\.csv$/i.test(picked.name)) {
+      setMessage('Choose a .csv file up to 2 MB.')
+      return
+    }
+    const reader = new FileReader()
+    pendingFile.current = reader
+    setBusy(true)
+    reader.onerror = () => {
+      cancel()
+      setMessage('Couldn’t read this file. Try another CSV.')
+    }
+    reader.onload = () => {
+      if (pendingFile.current !== reader) return
+      pendingFile.current = undefined
+      setBusy(false)
+      const parsed = csvToWearableRecords(String(reader.result), 'manual', picked.name)
+      if (parsed.error) {
+        setMessage(parsed.error)
+        return
+      }
+      const records = parsed.records.filter((r) => r.day <= today)
+      if (!records.length) {
+        setMessage('Choose a file with readings from today or earlier.')
+        return
+      }
+      setReview({ records, skipped: parsed.skipped + parsed.records.length - records.length })
+    }
+    reader.readAsText(picked)
+  }
+  function save() {
+    if (!review || disabled) return
+    if (review.permissions) {
+      const allowed = grantedHealth()
+      setGrants(allowed)
+      if (review.permissions.some((p) => !allowed?.includes(p))) {
+        cancel()
+        setMessage(noAccess)
+        return
+      }
+    }
+    const plan = planImport(
+      data,
+      {
+        ...review,
+        records: review.records.filter((r) => !excluded.has(r.id)),
+        water: excluded.has('water') ? undefined : review.water,
+      },
+      Date.now(),
+    )
+    if (!plan.added) return
+    update((current) => (current === data ? plan.data : current))
+    setLast(plan)
+    setRemoved(undefined)
+    setSteps('')
+    cancel()
+  }
+  function replaceHistory(prior: WearableRecord[], remaining: WearableRecord[]) {
+    update((d) =>
+      d.life && d.life.wearables.records === prior
+        ? { ...d, life: { ...d.life, wearables: { ...d.life.wearables, records: remaining } } }
+        : d,
+    )
+  }
+  function remove(r: WearableRecord) {
+    if (!saved || sample || !saved.records.includes(r)) return
+    const prior = saved.records
+    const remaining = prior.filter((row) => row !== r)
+    replaceHistory(prior, remaining)
+    setRemoved({ prior, remaining })
+    setLast(undefined)
+  }
+  const upload = (
+    <div className={styles.actions}>
+      <input
+        ref={file}
+        hidden
+        type="file"
+        accept=".csv,text/csv"
+        aria-label="Select readings CSV"
+        disabled={disabled}
+        onChange={(e) => {
+          const picked = e.target.files?.[0]
+          e.target.value = ''
+          if (picked) chooseCsv(picked)
+        }}
+      />
+      <Button
+        disabled={disabled}
+        tone={supported ? 'outline' : 'primary'}
+        onClick={() => file.current?.click()}
+      >
+        <FileUp size={18} aria-hidden="true" /> Choose CSV
+      </Button>
+    </div>
+  )
+  const canUndo = last && undoImport(data, last) !== data
+  return (
+    <div className={'page wearables-page ' + styles.root}>
+      <header className={styles.title}>
         <div>
-          <h1>
-            <Watch size={28} /> Devices
-          </h1>
-          <p>Honor Watch first, then Redmi Watch and anything else that shares with Health Connect.</p>
+          <h1>Devices</h1>
+          <p>Bring readings into your journal. You choose what to save.</p>
         </div>
-        <div className="actions">
-          <Button onClick={readFromHealthConnect}>
-            <HeartPulse size={16} /> Read Health Connect
-          </Button>
-          <Button tone="pale" onClick={sync} disabled={syncing}>
-            <RefreshCw size={16} className={syncing ? 'spin' : ''} /> {syncing ? 'Syncing…' : 'Sync now'}
-          </Button>
-        </div>
+        <span>
+          <LockKeyhole size={15} aria-hidden="true" /> On this device
+        </span>
       </header>
       {panels}
-
-      {importNotice && (
-        <p className="hint small" role="status">
-          {importNotice}
-          {lastImport > 0 ? ` · ${new Date(lastImport).toLocaleTimeString()}` : ''}
-        </p>
+      {sample && (
+        <p className={styles.notice}>You’re viewing examples. Return to your journal to import readings.</p>
       )}
-      <section className="card status-card">
-        <div className="spread">
-          <div>
-            <h2>Connection status</h2>
-            <p className="hint small">
-              {wearables.connections.some((c) => c.connected)
-                ? `${wearables.connections.filter((c) => c.connected).length} source(s) enabled`
-                : 'No watch connected yet'}
-              {bridge ? ` · Health Connect permission: ${healthy.length ? 'granted' : 'not granted'}` : ' · Health Connect bridge unavailable on this device'}
-            </p>
-          </div>
-          <CircleAlert size={18} aria-hidden />
-        </div>
-        <ul className="vendor-list">
-          {vendors.map((v) => {
-            const connection = wearables.connections.find((c) => c.kind === v.kind)
-            const open = expanded === v.kind
-            return (
-              <li key={v.kind} className="card vendor-card">
-                <div className="spread">
-                  <div>
-                    <h3>{v.label}</h3>
-                    <p className="hint small">{v.note}</p>
-                  </div>
-                  {connection?.connected ? (
-                    <Button tone="text" className="small" onClick={() => disconnect(v.kind)}>
-                      Disconnect
-                    </Button>
-                  ) : (
-                    <Button className="small" onClick={() => connect(v.kind, v.label)}>
-                      Connect
-                    </Button>
-                  )}
-                </div>
-                {connection && (
-                  <p className="hint small">
-                    {connection.connected ? <CheckCircle2 size={13} /> : <CircleAlert size={13} />}{' '}
-                    {connection.connected
-                      ? `Last sync ${connection.lastSync ? new Date(connection.lastSync).toLocaleString() : 'never'} · ${connection.metrics.length} metrics available`
-                      : connection.error || 'Not connected'}
-                  </p>
+      <div className={styles.grid}>
+        <div className={styles.column}>
+          <section className={styles.card}>
+            {!supported && upload}
+            <div className={styles.tag}>
+              <HeartPulse aria-hidden="true" size={19} /> Health Connect
+            </div>
+            <h2>
+              {supported
+                ? grants === undefined
+                  ? 'Access status unavailable'
+                  : grants.length
+                    ? grants.length + ' of ' + healthPermissionFacts.length + ' permissions granted'
+                    : 'No permissions granted'
+                : 'Import on Android'}
+            </h2>
+            {supported ? (
+              <>
+                <p>
+                  Read one day at a time. Android only shares the types you allow. Permission alone can’t
+                  confirm that a watch shared data.
+                </p>
+                {sync !== undefined && (
+                  <small>Last Health Connect import · {new Date(sync).toLocaleString()}</small>
                 )}
-                <button className="link small" onClick={() => setExpanded(open ? '' : v.kind)}>
-                  {open ? 'Hide supported metrics' : 'What data can this give?'}
-                </button>
-                {open && (
-                  <ul className="metric-grid">
-                    {wearableMetrics.map((m) => (
-                      <li key={m}>
-                        <span>{metricLabels[m]?.label ?? m}</span>
-                        <small>{connection?.connected ? 'supported when your device provides it' : 'requires connection'}</small>
+                <details>
+                  <summary>Check individual permissions</summary>
+                  <ul className={styles.types}>
+                    {healthPermissionFacts.map((f) => (
+                      <li key={f.id}>
+                        <span>{f.what}</span>
+                        <strong>
+                          {!grants ? 'Unknown' : grants.includes(f.id.slice(5)) ? 'Allowed' : 'Off'}
+                        </strong>
                       </li>
                     ))}
                   </ul>
+                </details>
+              </>
+            ) : (
+              <p>
+                This version reads Health Connect in the Android 14+ app when available. You can import a file
+                or enter steps here.
+              </p>
+            )}
+            <label className={styles.field}>
+              Reading date
+              <input
+                type="date"
+                value={day}
+                min={offset(today, -29)}
+                max={today}
+                disabled={disabled}
+                onChange={(e) => {
+                  cancel()
+                  setSteps('')
+                  setDay(e.target.value)
+                }}
+              />
+            </label>
+            {!inRange && <p role="alert">Choose one of the last 30 days.</p>}
+            {supported && (
+              <div className={styles.actions}>
+                <Button disabled={disabled || !inRange} onClick={read}>
+                  Read Health Connect
+                </Button>
+                <Button
+                  disabled={disabled}
+                  tone="outline"
+                  onClick={() => {
+                    try {
+                      device?.healthSettings()
+                    } catch {
+                      setMessage('Open Health Connect permissions in Android settings.')
+                    }
+                  }}
+                >
+                  Manage permissions
+                </Button>
+              </div>
+            )}
+            <details>
+              <summary>Set up HONOR Health or Mi Fitness</summary>
+              <ol>
+                <li>
+                  Sync your watch in its own app. For Redmi watches, check Mi Fitness. For HONOR, check HONOR
+                  Health.
+                </li>
+                <li>
+                  Look for Health Connect sharing there. Support varies by model, app version and region.
+                  Allow the types you want that app to write.
+                </li>
+                <li>
+                  In Health Connect, check that readings appear for your date. Allow Daybloom to read the same
+                  types, then review them here.
+                </li>
+              </ol>
+              <p>
+                If sharing is missing, use an exported CSV or enter steps. Daybloom never pairs with a watch.
+                Watch values can be estimates.
+              </p>
+            </details>
+          </section>
+          <section className={styles.card}>
+            <h2>{supported ? 'File or manual entry' : 'Enter steps by hand'}</h2>
+            {supported && upload}
+            <details>
+              <summary>CSV format · up to 2 MB</summary>
+              <p>
+                Use one row per day, a date in YYYY-MM-DD format and at least one measurement. Include the
+                unit in the column name.
+              </p>
+              <code>date,steps,distance (m),sleep (minutes)</code>
+              <p>
+                Other supported columns include active calories, total calories, heart rate, resting heart
+                rate, HRV, blood oxygen, exercise minutes and weight (kg).
+              </p>
+            </details>
+            <form
+              className={styles.actions}
+              onSubmit={(e) => {
+                e.preventDefault()
+                cancel()
+                const draft = manualSteps(day, steps)
+                if (!draft || disabled || !inRange) {
+                  setMessage('Enter a whole number from 0 to 300,000 for a valid day.')
+                  return
+                }
+                setReview(draft)
+              }}
+            >
+              <label className={styles.field}>
+                Steps · {shortDate(day)}
+                <input
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={steps}
+                  disabled={disabled}
+                  placeholder="Enter total"
+                  onChange={(e) => {
+                    cancel()
+                    setSteps(e.target.value)
+                  }}
+                />
+              </label>
+              <Button tone="outline" type="submit" disabled={disabled || !inRange}>
+                Review steps
+              </Button>
+            </form>
+          </section>
+          {busy && (
+            <div className={styles.notice} role="status">
+              Reading…
+              <Button tone="text" onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+          )}
+          {message && (
+            <p className={styles.notice} role="status">
+              {message}
+            </p>
+          )}
+          {review && result && !sample && !result.added && (
+            <p role="status" className={styles.notice}>
+              {result.error || result.held + ' already recorded. Your saved values are unchanged.'}
+            </p>
+          )}
+          {review && result && !sample && result.added > 0 && (
+            <dialog
+              ref={preview}
+              onCancel={(e) => {
+                e.preventDefault()
+                cancel()
+              }}
+              className={styles.review}
+              aria-labelledby="review-readings"
+            >
+              <div className={styles.card}>
+                <h2 tabIndex={-1} id="review-readings">
+                  Review import
+                </h2>
+                <p>Existing check-ins stay as you entered them. Only new daily readings are added.</p>
+                {result.error && <p role="alert">{result.error}</p>}
+                {!!review.skipped && (
+                  <p>{review.skipped} incomplete, duplicate, conflicting or future entries skipped.</p>
                 )}
-                {v.kind === 'manual' && (
-                  <div className="row">
-                    <Button tone="pale" className="small" onClick={addManual}>
-                      <Activity size={15} /> Add steps today
-                    </Button>
-                    <Button tone="text" className="small" onClick={importFile}>
-                      Import a CSV export
-                    </Button>
-                  </div>
+                {result.held > 0 && <p>{result.held} already recorded. We’ll keep the earlier values.</p>}
+                {result.accepted.length > 0 && (
+                  <Readings records={result.accepted} selection={{ excluded, toggle }} />
                 )}
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-
-      <section className="card">
-        <h2>
-          <HeartPulse size={18} /> Recorded by source
-        </h2>
-        {!wearables.records.length ? (
-          <p className="hint">
-            No device records yet. Missing values show as “unavailable” — Daybloom never fills them with zeroes.
-          </p>
-        ) : (
-          <div className="wearable-table-wrap">
-            <table className="wearable-table">
-              <thead>
-                <tr>
-                  <th scope="col">Day</th>
-                  {wearableMetrics.slice(0, 6).map((m) => (
-                    <th key={m} scope="col">
-                      {metricLabels[m]?.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {days.map((d) => (
-                  <tr key={d}>
-                    <th scope="row">{formatDate(d, { month: 'short', day: 'numeric' })}</th>
-                    {wearableMetrics.slice(0, 6).map((m) => {
-                      const point = wearableTrend(wearables.records, m, [d])[0]
-                      return (
-                        <td key={m}>
-                          {point.value === undefined ? (
-                            <span className="unavailable">unavailable</span>
-                          ) : (
-                            <>
-                              {Math.round(point.value * 10) / 10}
-                              {point.sources?.length ? (
-                                <small className="source-tag" title={`From ${point.sources.join(', ')}`}>
-                                  {point.sources.join('+')}
-                                </small>
-                              ) : null}
-                              {point.heldBack?.length ? (
-                                <small className="held-back" title={`Overlapping readings from ${point.heldBack.join(', ')} were set aside, not added`}>
-                                  {point.heldBack.length} set aside
-                                </small>
-                              ) : null}
-                            </>
-                          )}
-                        </td>
-                      )
-                    })}
-                  </tr>
+                {result.water !== undefined && (
+                  <label className={styles.choose}>
+                    <input
+                      type="checkbox"
+                      checked={!excluded.has('water')}
+                      onChange={() => toggle('water')}
+                    />
+                    Include Hydration · {waterAmount(result.water)} · {review.day}
+                  </label>
+                )}
+                {review.notes?.map((note, i) => (
+                  <small key={i}>{note}</small>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className="hint small">
-          Overlapping windows from two devices are resolved by source priority, so steps are never added twice. Each value
-          keeps the source it came from, and an overlapping reading that was set aside is counted and named rather than
-          folded into the total. Heart rate, resting heart rate, HRV, stress and SpO2 are readings at a moment: the highest
-          priority reading is shown and never summed. A day total is kept as the day you read it and is never merged into
-          another source&rsquo;s window. Watch estimates are not clinical measurements. A value with no time window was
-          reported as a day total only; no time of day is assumed for it.
-        </p>
-      </section>
-
-      <section className="card">
-        <h2>How data gets here</h2>
-        <img className="edu-art" src="/illustrations/watch-sources.svg" alt="HONOR Health or Mi Fitness writes to Health Connect, and Daybloom reads only what you allow" />
-        <p className="hint small">
-          Your watch app writes measurements to Android Health Connect. Daybloom reads the types you permit, keeps the
-          source and time with each value, and never uploads any of it.
-        </p>
-      </section>
-
-      <section className="card permissions-card">
-        <h2>What we ask for and why</h2>
-        <ul>
-          <li>
-            <strong>Health Connect read</strong> — {healthPermissionFacts.map((f) => f.what.toLowerCase()).join(', ')}. Only
-            the types you allow are read; nothing is uploaded.
-          </li>
-          <li>
-            <strong>Bluetooth</strong> — not requested. Daybloom does not pair with or reset your watch.
-          </li>
-          <li>
-            <strong>Vendor apps</strong> — HONOR Health or Mi Fitness must be installed and sharing data with Health
-            Connect for those readings to appear.
-          </li>
-        </ul>
-      </section>
+                <div className={styles.actions}>
+                  {quantity > 0 && (
+                    <Button onClick={save}>
+                      <Check aria-hidden="true" size={18} />
+                      Add {quantity} to journal
+                    </Button>
+                  )}
+                  <Button tone="outline" onClick={cancel}>
+                    Discard
+                  </Button>
+                </div>
+              </div>
+            </dialog>
+          )}
+          {last && !sample && (
+            <div className={styles.notice} role="status">
+              {canUndo ? (
+                <>
+                  <span>{last.added} added to your journal.</span>
+                  <Button
+                    tone="outline"
+                    onClick={() => {
+                      update((d) => undoImport(d, last))
+                      cancel()
+                      setLast(undefined)
+                      setMessage('Import undone.')
+                    }}
+                  >
+                    <Undo2 size={17} aria-hidden="true" />
+                    Undo import
+                  </Button>
+                </>
+              ) : (
+                <span>Your journal changed. Review your saved readings.</span>
+              )}
+            </div>
+          )}
+        </div>
+        <div className={styles.column}>
+          {removed && !sample && saved?.records === removed.remaining && (
+            <div role="status" className={styles.notice}>
+              <span>Reading removed.</span>
+              <Button
+                tone="outline"
+                onClick={() => {
+                  replaceHistory(removed.remaining, removed.prior)
+                  setRemoved(undefined)
+                }}
+              >
+                Undo removal
+              </Button>
+            </div>
+          )}
+          <History records={saved?.records ?? []} today={today} remove={sample ? undefined : remove} />
+        </div>
+      </div>
     </div>
   )
 }

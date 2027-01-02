@@ -74,10 +74,10 @@ final class HealthReader {
         HYDRATION(HealthPermissions.READ_HYDRATION),
         HEART_RATE(HealthPermissions.READ_HEART_RATE),
         RESTING_HEART_RATE(HealthPermissions.READ_RESTING_HEART_RATE),
-        HRV(HealthPermissions.READ_HEART_RATE_VARIABILITY),
-        OXYGEN(HealthPermissions.READ_OXYGEN_SATURATION),
-        ACTIVE_CALORIES(HealthPermissions.READ_ACTIVE_CALORIES_BURNED),
-        TOTAL_CALORIES(HealthPermissions.READ_TOTAL_CALORIES_BURNED),
+        HEART_RATE_VARIABILITY(HealthPermissions.READ_HEART_RATE_VARIABILITY),
+        OXYGEN_SATURATION(HealthPermissions.READ_OXYGEN_SATURATION),
+        ACTIVE_CALORIES_BURNED(HealthPermissions.READ_ACTIVE_CALORIES_BURNED),
+        TOTAL_CALORIES_BURNED(HealthPermissions.READ_TOTAL_CALORIES_BURNED),
         DISTANCE(HealthPermissions.READ_DISTANCE),
         EXERCISE(HealthPermissions.READ_EXERCISE);
         final String permission;
@@ -157,11 +157,11 @@ final class HealthReader {
                 case HYDRATION:
                     total(m, "water", "ml", HydrationRecord.VOLUME_TOTAL, v -> HealthWindow.milliliters(v.getInLiters()));
                     break;
-                case ACTIVE_CALORIES:
+                case ACTIVE_CALORIES_BURNED:
                     total(m, "activeCalories", "kcal", ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
                         v -> HealthWindow.kilocalories(v.getInCalories()));
                     break;
-                case TOTAL_CALORIES:
+                case TOTAL_CALORIES_BURNED:
                     total(m, "totalCalories", "kcal", TotalCaloriesBurnedRecord.ENERGY_TOTAL,
                         v -> HealthWindow.kilocalories(v.getInCalories()));
                     break;
@@ -178,11 +178,11 @@ final class HealthReader {
                     average(m, "restingHeartRate", "bpm", RestingHeartRateRecord.class,
                         RestingHeartRateRecord::getBeatsPerMinute, 1, 300);
                     break;
-                case HRV:
+                case HEART_RATE_VARIABILITY:
                     average(m, "hrv", "ms", HeartRateVariabilityRmssdRecord.class,
                         HeartRateVariabilityRmssdRecord::getHeartRateVariabilityMillis, 0, 1000);
                     break;
-                case OXYGEN:
+                case OXYGEN_SATURATION:
                     average(m, "oxygen", "percent", OxygenSaturationRecord.class,
                         v -> v.getPercentage().getValue(), 0, 100);
                     break;
@@ -288,6 +288,7 @@ final class HealthReader {
                 HealthTimeline.Summary report = spans.summary();
                 if (report.covered <= 0) return;
                 entry(metric).values.put("exerciseMinutes", HealthTimeline.Summary.minutes(report.covered));
+                if (!report.truncated) entry(metric).values.put("workouts", report.exerciseWindows());
                 entry(metric).evidence.putAll(report.evidence());
             });
     }

@@ -100,7 +100,7 @@ export function csvToWearableRecords(text: string, source = 'manual', device = '
     for (const { index, field } of columns) {
       const raw = data[index]
       if (!raw) continue
-      const value = Number(raw.replaceAll(',', ''))
+      const value = Number(raw.replace(/,/g, ''))
       const {
         metric,
         unit,

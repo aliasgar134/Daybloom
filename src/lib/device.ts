@@ -11,6 +11,7 @@ interface Device {
   healthSupported(): boolean
   healthPermissions?(): string | string[]
   importHealth(date: string): void
+  importHealthFor?(date: string, requestId: string): void
   healthSettings(): void
   icon(pkg: string): string
   notifications(): boolean

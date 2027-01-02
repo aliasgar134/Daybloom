@@ -145,6 +145,28 @@ final class HealthTimeline {
             if (covered > 0 && (aggregate < minutes(asleep()) || aggregate > minutes(covered - ms(Kind.AWAKE)))) return null;
             return aggregate;
         }
+        // Legacy callers expect a workout list. Give them actual disjoint
+        // activity windows only, with no user titles, routes or invented gaps.
+        List<Map<String,Object>> exerciseWindows() {
+            List<Map<String,Object>> result = new ArrayList<>();
+            if (truncated || ms(Kind.ACTIVITY) != covered) return result;
+            long start = 0, end = 0;
+            for (Map<String,Object> segment : segments) {
+                long lo = Instant.parse((String)segment.get("start")).toEpochMilli();
+                if (result.isEmpty() || lo != end) {
+                    start = lo;
+                    Map<String,Object> window = new LinkedHashMap<>();
+                    window.put("start", segment.get("start"));
+                    window.put("title", "Exercise");
+                    result.add(window);
+                }
+                end = Instant.parse((String)segment.get("end")).toEpochMilli();
+                Map<String,Object> window = result.get(result.size() - 1);
+                window.put("end", segment.get("end"));
+                window.put("minutes", minutes(end - start));
+            }
+            return result;
+        }
         Map<String,Object> evidence() {
             Map<String,Object> row = new LinkedHashMap<>();
             row.put("origins", new ArrayList<>(origins));
