@@ -91,3 +91,36 @@ test('a missing sleep value is skipped, not read as zero', () => {
   })
   assert.equal(focusSleepPairs(data, [STAMP]).length, 0)
 })
+
+test('essential utilities stay in raw time, separate from labelled distraction; overlap and partial days cannot score',()=>{
+  const data=emptyData()
+  const usage={minutes:60,source:'device' as const,apps:[
+    {name:'Clips',pkg:'org.clips',minutes:20},
+    {name:'Maps',pkg:'org.map',minutes:40},
+  ]}
+  data.usage[STAMP]=usage
+  data.appLabels={'pkg:org.map':'distracted','pkg:org.clips':'distracted'}
+  data.limits=[{id:'1',name:'Maps',pkg:'org.map',minutes:30,essential:true}]
+  data.sessions=[{minutes:20,day:STAMP,finished:Date.parse(STAMP+'T11:20:00')}]
+  data.health[STAMP]={sleep:450}
+  const f=focusDay(data,STAMP)
+  assert.equal(f.distractedMinutes,20)
+  assert.equal(f.score,50)
+  assert.equal(data.usage[STAMP].minutes,60)
+  assert.equal(focusSleepPairs(data,[STAMP,STAMP]).length,1)
+  data.usage[STAMP]={...usage,partial:true}
+  assert.equal(focusDay(data,STAMP).score,null)
+  assert.equal(focusSleepPairs(data,[STAMP]).length,0)
+  data.usage[STAMP]={...usage,minutes:45}
+  assert.equal(focusDay(data,STAMP).score,null)
+})
+test('known overlapping focus sessions have no score and an exact duplicate cannot double a receipt',()=>{
+  const data=emptyData()
+  data.usage[STAMP]={source:'device',minutes:12,apps:[{name:'Clips',minutes:12,pkg:'org.clips'}]}
+  data.appLabels={'pkg:org.clips':'distracted'}
+  const session={minutes:20,day:STAMP,finished:Date.parse(STAMP+'T11:20:00')}
+  data.sessions=[session,{...session}]
+  assert.equal(focusDay(data,STAMP).focusedMinutes,20)
+  data.sessions=[session,{...session,finished:session.finished+60000}]
+  assert.equal(focusDay(data,STAMP).score,null)
+})

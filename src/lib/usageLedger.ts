@@ -1,6 +1,5 @@
 // Replays Android UsageEvents into per-day truth. Pure TypeScript so the rules can be
-// tested on a laptop. ForegroundLedger.java is a port of this file, and its host test
-// is labelled as not executed where no JDK is available.
+// tested on a laptop. ForegroundLedger.java mirrors these rules in the Android application.
 //
 // Rules, in plain words:
 // - Device time is the wall-clock union of time when the screen is on, unlocked, and at
@@ -44,6 +43,10 @@ export type LedgerDay = {
 export type LedgerOptions = { from: number; to: number; secureAtBoot?: boolean; clock?: LedgerClock }
 export type LedgerClock = (t: number) => { date: string; hour: number; nextHour: number }
 
+// Curbox ActivityTimeline.kt uses the same handoff and missing-close bounds.
+// Count real gaps as gaps. Repeated resumes renew evidence for that activity.
+export const visitEvidenceMs = 3 * 60 * 60 * 1000
+const handoffMs = 250
 const kinds: LedgerKind[] = ['resume', 'pause', 'stop', 'on', 'off', 'lock', 'unlock', 'startup', 'shutdown']
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -63,8 +66,8 @@ export function validEvent(e: LedgerEvent) {
     Number.isSafeInteger(e.t) &&
     e.t >= 0 &&
     kinds.includes(e.kind) &&
-    (e.pkg === undefined || (typeof e.pkg === 'string' && e.pkg.length > 0 && e.pkg.length <= 450)) &&
-    (e.cls === undefined || (typeof e.cls === 'string' && e.cls.length <= 450))
+    (e.pkg === undefined || (typeof e.pkg === 'string' && e.pkg.length > 0 && e.pkg.length <= 450 && !e.pkg.includes('\0'))) &&
+    (e.cls === undefined || (typeof e.cls === 'string' && e.cls.length <= 450 && !e.cls.includes('\0')))
   )
 }
 
@@ -85,8 +88,8 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
     (days[date] ??= {
       date,
       deviceMs: 0,
-      apps: {},
-      appHourlyMs: {},
+      apps: Object.create(null),
+      appHourlyMs: Object.create(null),
       hourlyMs: new Array(24).fill(0),
       pickups: 0,
       partial: false,
@@ -94,7 +97,9 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
   const appAt = (day: LedgerDay, pkg: string) => (day.apps[pkg] ??= { ms: 0, opens: 0 })
   const hourlyAt = (day: LedgerDay, pkg: string) => (day.appHourlyMs[pkg] ??= new Array(24).fill(0))
 
-  const activities = new Set<string>() // pkg + NUL + class
+  let lastClose:{pkg:string,t:number}|undefined
+  let expired=false
+  const activities = new Map<string, number>() // pkg + NUL + class
   const counts = new Map<string, number>() // resumed activities per package
   let interactive = true
   let locked = false
@@ -113,7 +118,7 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
     else counts.set(pkg, before - 1)
   }
   const removeActivity = (pkg: string, cls?: string) => {
-    for (const key of [...activities]) {
+    for (const key of activities.keys()) {
       const [p, c] = key.split('\u0000')
       if (p !== pkg || (cls !== undefined && c !== cls)) continue
       activities.delete(key)
@@ -123,6 +128,18 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
   const clear = () => {
     activities.clear()
     counts.clear()
+    lastClose=undefined
+    expired=false
+  }
+  function expire(at:number) {
+    let boundary=Infinity
+    for(const [key,until] of activities) {
+      if(until>at){boundary=Math.min(boundary,until); continue}
+      activities.delete(key)
+      dec(key.slice(0,key.indexOf('\0')))
+      expired=true
+    }
+    return boundary
   }
 
   // Counts visible time from the cursor up to `until`, clipped to the window.
@@ -130,13 +147,16 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
     if (cursor === null) return
     const start = Math.max(cursor, from)
     const end = Math.min(until, to)
-    if (start >= end || !interactive || locked || counts.size === 0) return
+    if (start >= end || !interactive || locked || (!counts.size && !expired)) return
     let at = start
     while (at < end) {
       const c = clock(at)
-      const stop = Math.min(c.nextHour, end)
+      if(!(c.nextHour>at)) throw new RangeError('Invalid hour boundary')
+      const stop = Math.min(c.nextHour, end, expire(at))
       const span = stop - at
       const day = dayAt(c.date)
+      if(expired) day.partial=true
+      if(!counts.size) { at=stop; continue }
       day.deviceMs += span
       day.hourlyMs[c.hour] += span
       for (const pkg of counts.keys()) {
@@ -153,23 +173,34 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
       case 'resume': {
         if (!e.pkg) break
         const key = e.pkg + '\u0000' + (e.cls ?? '')
-        if (activities.has(key)) break // repeated transition
-        activities.add(key)
-        if (inc(e.pkg) && inWindow && interactive && !locked) appAt(dayAt(clock(e.t).date), e.pkg).opens++
+        const continuing=activities.has(key)
+        activities.set(key,e.t+visitEvidenceMs)
+        const handoff=lastClose?.pkg===e.pkg && e.t-lastClose.t<=handoffMs
+        lastClose=undefined
+        expired=false
+        if (!continuing && inc(e.pkg) && !handoff && inWindow && interactive && !locked)
+          appAt(dayAt(clock(e.t).date), e.pkg).opens++
         break
       }
       case 'pause':
       case 'stop':
-        if (e.pkg) removeActivity(e.pkg, e.cls)
+        if (e.pkg && counts.has(e.pkg)) {
+          removeActivity(e.pkg, e.cls)
+          if(!counts.has(e.pkg))lastClose={pkg:e.pkg,t:e.t}
+        }
         break
       case 'on':
         interactive = true
         break
       case 'off':
+        lastClose=undefined
+        expired=false
         interactive = false
         hasSeenUnlock = false
         break
       case 'lock':
+        lastClose=undefined
+        expired=false
         locked = true
         break
       case 'unlock':
@@ -193,10 +224,14 @@ export function createLedger(opts: LedgerOptions): UsageLedger {
 
   return {
     event(e) {
-      if (!validEvent(e) || e.t > to) return
-      if (cursor !== null && e.t < cursor) return // backwards in time: ignored, as in Java
+      if (!validEvent(e) || e.t >= to) return
+      if (cursor !== null && e.t < cursor) {
+        if(cursor>=from && cursor<=to)dayAt(clock(cursor).date).partial=true
+        return
+      }
       if (e.t <= from) seenBeforeFrom = true
       advance(e.t)
+      if (activities.size) expire(e.t)
       cursor = e.t
       applyEvent(e)
     },

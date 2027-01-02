@@ -142,10 +142,16 @@ public final class LedgerTest {
         long midnight = date.atStartOfDay(ny).toInstant().toEpochMilli();
         ForegroundLedger ledger = new ForegroundLedger(ny, midnight);
         ledger.event(midnight, RESUME, "active", "app");
-        ledger.finish(date.plusDays(1).atStartOfDay(ny).toInstant().toEpochMilli());
+        // Confirm continued foreground use through the day. A single open
+        // with no other event is now intentionally capped after three hours.
+        long end = date.plusDays(1).atStartOfDay(ny).toInstant().toEpochMilli();
+        for (long t = midnight + m(120); t < end; t += m(120)) ledger.event(t,RESUME,"active","app");
+        ledger.finish(end);
         ForegroundLedger.Day d = ledger.days.get(date);
         same(hours * 60, d.minutes(), "DST day length");
         same(m(minutes), d.hours[repeatedHour], "hour in the DST shift");
+        same(hours==25?0:1,d.appBars("active")==null?0:1,"omit unrepresentable app hour only");
+        same(1,d.opens.get("active"),"a confirmed visit is still one open");
     }
 
     // Cursor regression: a repeated finish adds nothing, and a backwards event is ignored.
@@ -165,7 +171,56 @@ public final class LedgerTest {
         same(0, opens(day, "b"), "the backwards resume was ignored");
     }
 
+    private static void staleIntervalTest() {
+        long t = time("2027-01-01T08:00Z");
+        ForegroundLedger f = new ForegroundLedger(utc, t);
+        f.event(t, RESUME, "one", "a");
+        f.event(t+m(150), RESUME, "two", "b");
+        f.event(t+m(240), PAUSE, "two", "b");
+        f.finish(t+m(360));
+        ForegroundLedger.Day d = f.days.get(LocalDate.parse("2027-01-01"));
+        same(240, d.minutes(), "stale visit cannot extend another app");
+        same(m(180),appMs(d,"one"),"missing pause bounded");
+        same(m(90),appMs(d,"two"),"preserve concurrent app");
+        same(1,d.partial?1:0,"capped day is partial");
+    }
+    private static void handoffTest() {
+        long t = time("2027-01-01T08:00Z");
+        ForegroundLedger f = new ForegroundLedger(utc, t);
+        f.event(t, RESUME, "one", "a");
+        f.event(t+500, PAUSE, "one","a");
+        f.event(t+600, RESUME,"one","b");
+        f.event(t+800, STOP, "one","b");
+        f.event(t+1200,RESUME,"one","b");
+        f.finish(t+2000);
+        ForegroundLedger.Day d = f.days.get(LocalDate.parse("2027-01-01"));
+        same(2,d.opens.get("one"),"same-app handoff");
+        same(1500,d.total,"skip real gaps");
+    }
+    private static void expiryAcrossMidnight() {
+        long t = time("2027-01-01T21:00Z");
+        ForegroundLedger f = new ForegroundLedger(utc, t);
+        f.event(t,RESUME,"one","a");
+        f.finish(t + m(120));
+        f.finish(t + m(240));
+        f.event(t+m(240),RESUME,"one","a");
+        f.finish(t + m(300));
+        ForegroundLedger.Day first = f.days.get(LocalDate.parse("2027-01-01"));
+        ForegroundLedger.Day second = f.days.get(LocalDate.parse("2027-01-02"));
+        same(180,first.minutes(),"end exactly at midnight");
+        same(1,second.partial?1:0,"stale hour belongs to second day");
+        same(60,second.minutes(),"renewed activity");
+        same(1,second.opens.get("one"),"renewed open");
+    }
     public static void main(String[] args) {
+        same(0,ForegroundLedger.reached(0,18,0,22,13,4,false)?1:0,"hour-only remains under");
+        same(1,ForegroundLedger.reached(0,18,0,22,18,4,false)?1:0,"hour-only reaches");
+        same(0,ForegroundLedger.reached(0,18,3,22,18,4,true)?1:0,"partial opens unknown");
+        same(1,ForegroundLedger.reached(0,18,3,22,-1,4,false)?1:0,"opens independent");
+        same(1,ForegroundLedger.reached(0,0,0,1,-1,0,false)?1:0,"day away");
+        staleIntervalTest();
+        handoffTest();
+        expiryAcrossMidnight();
         incrementalCursorTest();
         transitionTest();
         overlapTest();
@@ -176,6 +231,6 @@ public final class LedgerTest {
         unprotectedBootTest();
         dstTest("2026-03-08", 23, 2, 0);
         dstTest("2026-11-01", 25, 1, 120);
-        System.out.println("11 Android ledger scenarios passed.");
+        System.out.println("14 Android ledger scenarios passed.");
     }
 }

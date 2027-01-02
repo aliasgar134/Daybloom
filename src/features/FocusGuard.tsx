@@ -281,19 +281,20 @@ export function FocusGuard() {
 }
 
 /** Accessible hour strip for one app: a labelled image plus the peak hour as text. */
-export function HourStrip({ hourly, name }: { hourly?: number[]; name: string }) {
+export function HourStrip({ hourly, name, partial }: { hourly?: number[]; name: string; partial?: boolean }) {
   if (!hourly || hourly.length !== 24) return <span className="hint">Hourly unknown</span>
   const peak = Math.max(...hourly)
+  if (!peak) return <span className="hint">No whole minutes observed</span>
   const peakHour = hourly.indexOf(peak)
   const label =
     `${name} by hour: ` +
     hourly.map((m, h) => (m > 0 ? `${String(h).padStart(2, '0')}:00 ${m} min` : null)).filter(Boolean).join(', ')
   return (
-    <div className="hour-strip" role="img" aria-label={label || `${name}: no time in any hour`}>
+    <div className="hour-strip" role="img" aria-label={(partial?'Partial activity · ':'')+label}>
       {hourly.map((m, h) => (
         <span key={h} className="hour-cell" style={{ height: `${peak ? Math.max(2, Math.round((m / peak) * 24)) : 2}px` }} />
       ))}
-      <small className="hint">Peak {String(peakHour).padStart(2, '0')}:00 · {peak} min</small>
+      <small className="hint">{partial ? 'Observed · ' : 'Peak '}{String(peakHour).padStart(2, '0')}:00 · {peak} min</small>
     </div>
   )
 }
@@ -312,6 +313,9 @@ export function FocusScoreCard() {
   const sleep = correlate(focusSleepPairs(data, stamps))
   const why: Record<string, string> = {
     'no-phone-data': 'No phone time for today, so no score.',
+    'partial':'The phone record is incomplete. This day is left out of the score.',
+    'overlap':'App totals exceed phone time or session windows overlap. This day is left out of the score.',
+    'no-session':'Finish a focus session to compare it with your labelled app minutes.',
     'no-labels': 'Label your apps as productive, neutral or distracted to get a score.',
     'no-focus-and-no-distraction': 'No focus or distracted time logged today.',
   }
@@ -322,7 +326,8 @@ export function FocusScoreCard() {
       {day.score !== null ? (
         <p>
           <strong>{day.score}</strong> / 100 · {day.focusedMinutes} focused min, {day.distractedMinutes} distracted min.
-          The score is 100 × focused ÷ (focused + distracted). It is a personal guide, not a measure of health.
+          This estimate uses 100 × focused ÷ (focused + distracted). Only your own labels count.
+          Essential utilities stay in phone time and are excluded from distraction.
         </p>
       ) : (
         <p className="subtle">{why[day.reason ?? ''] ?? 'Not enough data for a score.'}</p>

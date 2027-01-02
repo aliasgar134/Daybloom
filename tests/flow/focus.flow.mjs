@@ -46,9 +46,11 @@ await openTool('Screen time')
 await waitFor(() => doc.querySelector('.focus-guard'), 'focus guard card')
 ok(doc.body.textContent.includes('Android app limits here are reminders inside Daybloom'), 'the card says external limits are reminders only')
 ok(doc.querySelector('.focus-guard').textContent.includes('Focus is guarded'), 'the default state is guarded')
-ok(doc.body.textContent.includes('Part of this day was read without knowing'), 'a partial day is labelled')
-ok(doc.body.textContent.includes('hour peak 7 / 10 min'), 'the hour peak is shown from per-app hours')
+ok(doc.body.textContent.includes('Some activity is missing or capped'), 'a partial day is labelled')
+ok(doc.body.textContent.includes('hour ? / 10 min'), 'a partial day cannot claim the true hour peak')
 ok(doc.querySelector('.hour-strip[role=img]')?.getAttribute('aria-label')?.includes('09:00 7 min'), 'the hour strip has a text label')
+ok(!doc.body.textContent.includes('Peak 09:00'), 'incomplete activity cannot establish the peak')
+ok(doc.body.textContent.includes('Observed · 09:00'), 'the highest observed bar is labelled as incomplete')
 ok(doc.body.textContent.includes('Hourly unknown'), 'an app with no hours says unknown, not a guess')
 
 // 2. Ask for a break. The start button stays disabled until the wait has passed.

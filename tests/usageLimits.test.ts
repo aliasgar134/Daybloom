@@ -82,3 +82,34 @@ test('stored app labels and usage fields are validated, and bad ones are rejecte
   assert.equal(validUsage({ minutes: 1, source: 'device', partial: true, apps: [{ name: 'a', minutes: 1, opens: 2 }] } as Usage), true)
   assert.equal(validUsage({ minutes: 1, source: 'device', partial: 'yes', apps: [] } as unknown as Usage), false)
 })
+
+test('a daily zero with an hourly cap waits for the hourly threshold, independent of opens',()=>{
+  const app={name:'Video',pkg:'com.video',minutes:33,opens:2,hourly:[...Array(22).fill(0),16,17]}
+  const cap=limit({minutes:0,hourMinutes:18})
+  assert.equal(hasTimeLimit(cap),false)
+  assert.equal(limitStats(cap,device([app])).reached,false)
+  assert.equal(limitStats({...cap,hourMinutes:17},device([app])).reached,true)
+  assert.equal(limitStats({...cap,opens:2},device([app])).reached,true)
+  assert.equal(limitStats(cap,device([{...app,hourly:undefined}])).reached,false)
+})
+test('a missing package or truncated day cannot pretend a named app was seen or had zero minutes',()=>{
+  assert.equal(limitStats(limit({}),device([{name:'Reels',minutes:50}])).known,false)
+  assert.equal(limitStats(limit({}),device([],{partial:true})).known,false)
+  assert.equal(limitStats(limit({}),device(Array.from({length:40},(_,i)=>({name:String(i),pkg:'p.'+i,minutes:1})))).known,false)
+  const manual={minutes:30,source:'manual' as const,apps:[{name:'Reels',minutes:30}]}
+  assert.equal(limitStats(limit({}),manual).known,false)
+  assert.equal(limitStats(limit({pkg:undefined}),manual).reached,true)
+})
+test('per-day opens are unknown if one matching row lacks counts, and an absent nudge capability stays off',()=>{
+  const stats=limitStats(limit({minutes:0,opens:3,pkg:undefined}),device([{name:'Reels',minutes:4,opens:3},{name:'Reels',minutes:2}]))
+  assert.equal(stats.opensKnown,false)
+  assert.equal(stats.reached,false)
+  assert.equal(limitDecision(limit({rule:'nudge'}),device([{name:'Reels',pkg:'com.video',minutes:48}])).enforced,'remind')
+})
+test('a partial day cannot trigger hourly or open notifications on an incomplete reading',()=>{
+  const partial=device([{name:'Reels',pkg:'com.video',minutes:8,opens:2,hourly:[8,...Array(23).fill(0)]}],{partial:true})
+  const stats=limitStats(limit({minutes:0,opens:2,hourMinutes:8}),partial)
+  assert.equal(stats.hourKnown,false)
+  assert.equal(stats.opensKnown,false)
+  assert.equal(stats.reached,false)
+})

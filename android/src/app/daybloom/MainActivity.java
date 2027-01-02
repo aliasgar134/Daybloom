@@ -231,7 +231,13 @@ public final class MainActivity extends Activity {
         if(web!=null)web.onPause();
         super.onPause();
     }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(reader!=null)reader.trim(false);
+    }
     @Override protected void onDestroy(){
+        pendingUsage=null;
+        if(reader!=null)reader.trim(true);
         ready=false;
         if(selectedFile!=null)selectedFile.onReceiveValue(null);
         selectedFile=null;
@@ -255,7 +261,8 @@ public final class MainActivity extends Activity {
                 return;
             }
             // Quoted JSON keeps package labels entirely in data, never script.
-            String payload=JSONObject.quote(validJson).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+            String current="usage".equals(name)&&!reader.allowed() ? "{\"error\":\"permission\"}" : validJson;
+            String payload=JSONObject.quote(current).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
             web.evaluateJavascript("window.dispatchEvent(new CustomEvent('bloom-"+name+"',{detail:JSON.parse("+payload+")}))",null);
         });
     }

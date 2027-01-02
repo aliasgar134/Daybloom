@@ -336,3 +336,50 @@ test('hourly buckets keep parity across a finish that lands inside an hour', () 
   assert.equal(minutesOf(split.days()[DAY].hourlyMs[9]), 30)
   assert.equal(minutesOf(split.days()[DAY].hourlyMs[10]), 40)
 })
+
+test('a lost pause expires independently of a second package, leaving clocks partial',()=>{
+  const days=replayUsage([
+    {t:at(8),kind:'resume',pkg:'one'},
+    {t:at(10,30),kind:'resume',pkg:'two'},
+    {t:at(12),kind:'pause',pkg:'two'},
+  ],window(at(8),at(14)))
+  assert.equal(minutesOf(days[DAY].deviceMs),240)
+  assert.equal(minutesOf(days[DAY].apps.one.ms),180)
+  assert.equal(minutesOf(days[DAY].apps.two.ms),90)
+  assert.equal(days[DAY].partial,true)
+})
+test('a quick same-app activity handoff does not manufacture another open',()=>{
+  const t=at(8)
+  const day=replayUsage([
+    {t,kind:'resume',pkg:'one',cls:'A'},
+    {t:t+500,kind:'pause',pkg:'one',cls:'A'},
+    {t:t+600,kind:'resume',pkg:'one',cls:'B'},
+    {t:t+800,kind:'stop',pkg:'one',cls:'B'},
+    {t:t+1200,kind:'resume',pkg:'one',cls:'B'},
+  ],window(t,t+2000))[DAY]
+  assert.equal(day.apps.one.opens,2)
+  assert.equal(day.apps.one.ms,1500)
+})
+test('per-activity expiration survives incremental finish and resume before the next day',()=>{
+  const opts=window(at(21),at(2,0,1))
+  const ledger=createLedger(opts)
+  ledger.event({t:at(21),kind:'resume',pkg:'one'})
+  ledger.finish(at(23))
+  ledger.finish(at(1,0,1))
+  ledger.event({t:at(1,0,1),kind:'resume',pkg:'one'})
+  ledger.finish(opts.to)
+  assert.equal(minutesOf(ledger.days()[DAY].deviceMs),180)
+  const next=ledger.days()['2027-01-02']
+  assert.equal(next.partial,true)
+  assert.equal(minutesOf(next.apps.one.ms),60)
+  assert.equal(next.apps.one.opens,1)
+})
+test('package strings cannot alter the ledger prototype and NUL separators are rejected',()=>{
+  const day=replayUsage([
+    {t:at(9),kind:'resume',pkg:'constructor'},
+    {t:at(9),kind:'resume',pkg:'a\0b'},
+  ],window(at(9),at(10)))[DAY]
+  assert.equal(day.apps['constructor'].ms,3600000)
+  assert.equal(Object.hasOwn(day.apps,'a\0b'),false)
+  assert.equal(Object.hasOwn(Object,'ms'),false)
+})

@@ -1,6 +1,7 @@
 import { healthPermissionFacts } from './privacyFacts.ts'
 import { validUsage } from './records.ts'
 import type { Data, Usage } from './model.ts'
+import type {AppLimit} from './limits.ts'
 import { localDate, dateOf, offset } from './dates.ts'
 import { isScheduled } from './growth.ts'
 export type Access = 'web' | 'off' | 'denied' | 'connected' | 'error'
@@ -72,12 +73,20 @@ export function access(): Access {
     return 'error'
   }
 }
+// Agent 3 can pass this directly to the existing limitWatch call in context.
+// Explicit zeros distinguish a day-away rule from older incomplete payloads.
+export function limitWatchPayload(limits:readonly AppLimit[]){
+  return limits.flatMap(({pkg,minutes,opens,hourMinutes,days,windows,rule,cooldownMinutes,releasedUntil,essential})=>
+    pkg ? [{pkg,minutes,opens:opens??0,hourMinutes:hourMinutes??0,days,windows,rule,cooldownMinutes,releasedUntil,essential:!!essential}] : [])
+}
 export function mergeUsage(d: Data, updates: Record<string, Usage>) {
   const usage = { ...d.usage }
   for (const [stamp, value] of Object.entries(updates)) {
     if (localDate(dateOf(stamp)) !== stamp || !validUsage(value) || value.source !== 'device') continue
     // Android only exposes a rolling window. Keep earlier, more complete days.
     const before = usage[stamp]
+    if(before?.source==='device' && before.updatedAt && (value.updatedAt??0)<before.updatedAt)continue
+    if(value.partial && before && (before.source==='manual'||(!before.partial&&before.minutes>=value.minutes)))continue
     if (
       before?.source === 'device' &&
       before.minutes > value.minutes &&

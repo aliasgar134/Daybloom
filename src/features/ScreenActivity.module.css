@@ -1,0 +1,148 @@
+.activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.activity h2,
+.values,
+.meta,
+.timeline li,
+.fields,
+.totals {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.activity h2 {
+  margin: 0;
+  color: var(--deep);
+  font: 750 1.14rem/1.3 var(--title);
+}
+.activity p,
+.activity time,
+.totals {
+  color: var(--body);
+  font-size: 0.92rem;
+  line-height: 1.55;
+  margin: 0;
+}
+.values > div {
+  display: grid;
+  gap: 7px;
+  color: var(--deep);
+  font-size: 0.9rem;
+  font-weight: 650;
+  min-width: 0;
+  flex: 1 1 7.7rem;
+  border-radius: 17px;
+  background: var(--mint);
+  padding: 14px;
+}
+.values > div + div {
+  color: var(--ink);
+  background: var(--lilac);
+}
+.values strong {
+  font: bold 1.55rem/1.2 var(--title);
+  font-variant-numeric: tabular-nums;
+}
+.activity details {
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.activity summary {
+  min-height: 48px;
+  padding: 14px 0 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+  color: var(--green);
+}
+.activity details > * + * {
+  margin-top: 12px;
+}
+.activity .fields label {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  flex: 1 1 8rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.activity input,
+.activity select {
+  min-height: 48px;
+  min-width: 0;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  padding: 8px 9px;
+  color: var(--ink);
+  font: inherit;
+}
+.result {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--canvas);
+  font-size: 0.94rem;
+}
+.rings,
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(2.25rem, 1fr));
+  gap: 10px;
+}
+.rings span {
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--green);
+  color: var(--green);
+  width: 2.25rem;
+  height: 2.25rem;
+  font-weight: 700;
+  font-size: 0.86rem;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.rings [data-state='free'] span {
+  background: var(--green);
+  color: white;
+}
+.rings [data-state='unknown'] span {
+  border: 2px dashed var(--muted);
+  color: var(--body);
+}
+.timeline li,
+.meta {
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--soft-border);
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+.timeline time,
+.meta time {
+  font-variant-numeric: tabular-nums;
+}
+.totals strong {
+  font-weight: 650;
+  color: var(--green);
+}
+.activity summary:focus-visible,
+.activity input:focus-visible,
+.activity select:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}

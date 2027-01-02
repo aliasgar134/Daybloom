@@ -86,3 +86,32 @@ test('each HealthReader grant and evidence key is the actual manifest suffix con
   assert.deepEqual(keys.map((m) => m[2]).sort(), healthPermissionFacts.map((f) => f.id.slice(5)).sort())
   for (const [, wire, permission] of keys) assert.equal(wire, permission)
 })
+
+test('usage sync protects a newer device read, a complete day and explicit manual history from gaps',async()=>{
+  const {mergeUsage}=await import('../src/lib/device.ts')
+  const {emptyData}=await import('../src/lib/model.ts')
+  const day='2026-09-19'
+  const journal=emptyData()
+  const known={source:'device' as const,updatedAt:Date.parse(day+'T13:00:00'),minutes:27,apps:[],partial:false}
+  journal.usage[day]=known
+  assert.equal(mergeUsage(journal,{[day]:{...known,updatedAt:known.updatedAt-4000,minutes:15}}).usage[day],known)
+  assert.equal(mergeUsage(journal,{[day]:{...known,partial:true,updatedAt:known.updatedAt+1000,minutes:12}}).usage[day],known)
+  const manual={source:'manual' as const,minutes:52,apps:[]}
+  journal.usage[day]=manual
+  assert.equal(mergeUsage(journal,{[day]:{...known,partial:true}}).usage[day],manual)
+})
+test('the typed background payload keeps opens, hourly caps and essentials without app labels',async()=>{
+  const {limitWatchPayload}=await import('../src/lib/device.ts')
+  const data=limitWatchPayload([
+    {id:'a',name:'Maps',pkg:'org.example.map',minutes:0,essential:true,hourMinutes:10,opens:5},
+    {id:'b',name:'Private',minutes:1},
+    {id:'c',name:'Reader',pkg:'org.example.reader',minutes:0},
+  ])
+  assert.equal(data.length,2)
+  assert.equal(data[0].opens,5)
+  assert.equal(data[0].hourMinutes,10)
+  assert.equal(data[0].essential,true)
+  assert.equal(Object.hasOwn(data[0],'name'),false)
+  assert.equal(data[1].hourMinutes,0)
+  assert.equal(data[1].opens,0)
+})

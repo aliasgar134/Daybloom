@@ -17,10 +17,11 @@ import {
   dayNames,
   defaultReleaseMinutes,
   limitDays,
+  hasTimeLimit,
   limitDecision,
   limitRules,
-  limitStats,
-  matches,
+  limitProgress,
+  sameApp,
   ruleFor,
   scheduleText,
   windowText,
@@ -62,7 +63,9 @@ export function LimitsCard() {
       {limits.length ? (
         <div className="budget-grid">
           {limits.map((l) => {
-            const { minutes, reached, known, left, opens, opensKnown } = limitStats(l, data.usage[today])
+            const stats = limitProgress(l, data.usage[today])
+            const { minutes, reached, known, left, opens, opensKnown } = stats
+            const timed = hasTimeLimit(l)
             const decision = limitDecision(l, data.usage[today], support)
             return (
               <button className="app-limit" key={l.id} onClick={() => open({ kind: 'limit', limit: l })}>
@@ -75,22 +78,22 @@ export function LimitsCard() {
                     </strong>
                     <span>
                       {known ? duration(minutes) : '—'}
-                      {l.minutes > 0 || !l.opens ? ` / ${duration(l.minutes)}` : ''}
-                      {l.hourMinutes ? ` · hour ${limitStats(l, data.usage[today]).hourKnown ? 'peak ' + limitStats(l, data.usage[today]).hourPeak : '?'} / ${l.hourMinutes} min` : ''}
+                      {timed ? ` / ${duration(l.minutes)}` : ''}
+                      {l.hourMinutes ? ` · hour ${stats.hourKnown ? 'peak ' + stats.hourPeak : '?'} / ${l.hourMinutes} min` : ''}
                       {l.opens ? ` · ${opensKnown ? opens : '?'} / ${l.opens} opens` : ''}
                     </span>
                   </span>
-                  <Progress total={l.minutes} value={minutes} tone={reached ? 'orange' : 'green'} />
+                  {known && timed && l.minutes>0 && <Progress total={l.minutes} value={minutes} tone={reached ? 'orange' : 'green'} />}
                   <small>
                     {!known
                       ? 'No app time logged today'
-                      : left < 0
-                        ? duration(-left) + ' over today'
-                        : reached
-                          ? 'Limit reached'
-                          : left > 0
-                            ? duration(left) + ' left today'
-                            : 'No use logged'}
+                      : stats.hourReached ? 'Hourly limit reached'
+                      : stats.opensReached ? 'Open limit reached'
+                      : timed && left < 0 ? duration(-left)+' over today'
+                      : reached ? 'Limit reached'
+                      : !timed && ((l.hourMinutes&&!stats.hourKnown)||(l.opens&&!opensKnown))?'Waiting for complete activity'
+                      : !timed ? 'Below the limit'
+                      : left>0 ? duration(left)+' left today' : 'No use logged'}
                   </small>
                   <small className="limit-meta">
                     {scheduleText(l)} · {ruleText(ruleFor(l), support)}
@@ -133,8 +136,8 @@ export function LimitsCard() {
             </LinkButton>
           )}
           <p className="hint">
-            If enabled, Android checks limits on tracked apps about every 15 minutes. Battery settings may
-            delay alerts.
+            Android can check daily minute limits above zero about every 15 minutes. Battery settings may
+            delay alerts. Check opens, hourly and day-away limits here in Daybloom.
           </p>
         </div>
       )}
@@ -143,11 +146,9 @@ export function LimitsCard() {
       </button>
       {details && (
         <p className="fine-note">
-          Daybloom compares today’s usage with your limits whenever it syncs. A limit can remind you, show
-          Daybloom’s own pause screen, or block a supported app. Blocking only works when this phone lets
-          Daybloom see what is open; otherwise the limit stays a warning and the screen says so. You can
-          release a limit for a few minutes at any time, and Daybloom never tries to stop you changing or
-          removing it.
+          Daybloom compares the latest reading with each daily, hourly or open limit separately.
+          Your schedule controls when warnings appear. Totals cover the whole day. Android may delay
+          background alerts. You can pause voluntarily here or set a timer in Digital Wellbeing.
         </p>
       )}
     </section>
@@ -164,8 +165,8 @@ function recentApps(usage: ReturnType<typeof useApp>['data']['usage']) {
   return [...seen.values()]
 }
 function ruleText(rule: LimitRule, support: LimitSupport) {
-  if (rule === 'block') return support.block ? 'blocks on this phone' : 'block — warning only here'
-  if (rule === 'nudge') return support.nudge ? 'pause screen' : 'pause screen — warning only here'
+  if (rule === 'block') return support.block ? 'block supported' : 'warning only'
+  if (rule === 'nudge') return support.nudge ? 'pause supported' : 'warning only'
   return 'reminders'
 }
 
@@ -181,7 +182,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
   const options = recentApps(data.usage)
   const initial = limit || app
   const [selected, pick] = useState(
-    initial ? options.findIndex((a) => matches(a, initial)) : options.length ? 0 : -1,
+    initial ? options.findIndex((a) => sameApp(a, initial)) : options.length ? 0 : -1,
   )
   const [custom, write] = useState(initial?.name || '')
   const [value, set] = useState(String(limit?.minutes ?? 30))
@@ -201,7 +202,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     name: custom.trim(),
     pkg: initial && custom.trim() === initial.name ? initial.pkg : undefined,
   }
-  const existing = data.limits.find((l) => matches(chosen, l))
+  const existing = data.limits.find((l) => sameApp(chosen, l))
   const id = existing?.id || limit?.id
   const preview: AppLimit = {
     id: id || '',
@@ -217,20 +218,17 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
     essential,
   }
   const decision = limitDecision(preview, data.usage[today], support)
-  const { known, minutes, opens: opensToday, opensKnown } = limitStats(preview, data.usage[today])
+  const { known, minutes, opens: opensToday, opensKnown } = limitProgress(preview, data.usage[today])
   function save() {
     if (!chosen.name) return err('Choose an app or enter its name.')
     if (!existing && data.limits.length >= 200) return err('Remove an old limit first.')
     if (!days.length) return err('Pick at least one day for this limit.')
     if (windows.some((w) => !(w.from >= 0 && w.to <= 1440 && w.from < w.to)))
       return err('Each time window needs a start before its end.')
-    if (existing && ruleFor(existing) !== rule)
-      // Changing the rule drops any release that belonged to the old rule.
-      delete existing.releasedUntil
     const next = {
       ...preview,
       id: id || newId(),
-      ...(existing?.releasedUntil ? { releasedUntil: existing.releasedUntil } : {}),
+      ...(existing?.releasedUntil && ruleFor(existing)===rule ? { releasedUntil: existing.releasedUntil } : {}),
     }
     const change = existing && id ? classifyChange(existing, next) : 'stronger'
     if (existing && change === 'weaker') {
@@ -287,7 +285,7 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
                     write('')
                     set(
                       String(
-                        i === -1 ? 30 : (data.limits.find((l) => matches(l, options[i]))?.minutes ?? 30),
+                        i === -1 ? 30 : (data.limits.find((l) => sameApp(l, options[i]))?.minutes ?? 30),
                       ),
                     )
                   }}
@@ -391,8 +389,8 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
           What happens when the limit is reached?
           <select value={rule} onChange={(e) => pickRule(e.target.value as LimitRule)}>
             {limitRules.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
+              <option key={r.id} value={r.id} disabled={r.id!=='remind'&&!support[r.id]}>
+                {r.label}{r.id!=='remind'&&!support[r.id]?' · unavailable here':''}
               </option>
             ))}
           </select>
@@ -404,18 +402,9 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
         <p className="fine-note">
           An essential app is never paused or blocked by Daybloom. At most it gets a reminder. Only you choose this.
         </p>
-        {rule !== 'remind' && !support.block && !support.nudge && (
-          <p className="hint" role="status">
-            This phone has not reported that it can enforce a limit, so this stays a reminder. Daybloom will not
-            claim to block an app it cannot block.
-          </p>
-        )}
-        {rule === 'block' && support.block && (
-          <p className="hint" role="status">
-            Blocking uses the same usage access permission already granted. You can still release a limit from
-            Daybloom, and nothing here tries to stop you changing or uninstalling it.
-          </p>
-        )}
+        {decision.degraded && <p className="hint" role="status">
+           Only reminders are available for this rule here. Other apps stay accessible.
+        </p>}
         <fieldset className="chips day-picker">
           <legend>Days</legend>
           {dayNames.map((d, i) => (
@@ -492,8 +481,8 @@ export function LimitSheet({ limit, app }: Extract<Panel, { kind: 'limit' }>) {
               : decision.note || 'within the limit'}
         </p>
         <p className="hint">
-          Zero minutes means you want a day away from this app. Limits always let you back in: a release lasts a
-          few minutes and returns by itself. Background alerts require an app selected from Android usage.
+          Set daily minutes to zero for an hourly or opens-only limit. Zero on its own means a day away.
+          Check hourly and open limits here. Background reminders need a daily time limit and Android usage access.
         </p>
         {device?.appTimer && chosen.pkg && (
           <LinkButton arrow={false} onClick={() => device?.appTimer?.(chosen.pkg!)}>

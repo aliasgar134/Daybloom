@@ -10,7 +10,9 @@
 // Correlation: Pearson r between two sets of paired days. Needs at least 7 paired
 // days. It describes association only, not cause, and uses the same day only.
 import type { Data, Usage } from './model.ts'
-import { labelTotals } from './appLabels.ts'
+import { labelOf, labelTotals } from './appLabels.ts'
+import {sameApp} from './limits.ts'
+import {localDate} from './dates.ts'
 
 export const minPairedDays = 7
 
@@ -20,20 +22,37 @@ export type FocusDay = {
   distractedMinutes: number | null
   score: number | null
   // Why the score is unknown, for the screen text.
-  reason?: 'no-labels' | 'no-phone-data' | 'no-focus-and-no-distraction'
+  reason?: 'no-labels' | 'no-phone-data' | 'no-focus-and-no-distraction' | 'partial' | 'overlap' | 'no-session'
 }
 
 export function focusDay(data: Data, stamp: string): FocusDay {
-  const focusedMinutes = data.sessions
-    .filter((s) => s.day === stamp && Number.isFinite(s.minutes) && s.minutes > 0)
-    .reduce((n, s) => n + s.minutes, 0)
+  // Sessions have a completion and a duration, not a continuous history of
+  // pauses. Only use comparable local completion dates to detect conflicts.
+  let focusedMinutes=0, latest=-Infinity, conflict=false
+  const ids=new Set<string>()
+  const sessions=data.sessions.filter(s=>s.day===stamp && Number.isFinite(s.minutes)&&s.minutes>0)
+    .sort((a,b)=>a.finished-b.finished)
+  for(const s of sessions) {
+    const id=s.finished+'|'+s.minutes+'|'+(s.taskId??'')
+    if(ids.has(id))continue
+    ids.add(id)
+    if(Number.isSafeInteger(s.finished) && localDate(new Date(s.finished))===stamp){
+      if(s.finished-s.minutes*60000<latest) conflict=true
+      latest=s.finished
+    }
+    focusedMinutes+=s.minutes
+  }
   const usage: Usage | undefined = data.usage[stamp]
+  const missing=(reason:FocusDay['reason']):FocusDay=>({stamp,focusedMinutes,distractedMinutes:null,score:null,reason})
+  if (!usage) return missing('no-phone-data')
+  if(usage.partial || (usage.source==='device' && usage.apps.length>=40))return missing('partial')
+  if(conflict || usage.apps.reduce((sum,r)=>sum+r.minutes,0)>usage.minutes)return missing('overlap')
   const labels = data.appLabels ?? {}
-  const hasLabels = Object.keys(labels).length > 0
-  if (!usage) return { stamp, focusedMinutes, distractedMinutes: null, score: null, reason: 'no-phone-data' }
-  if (!hasLabels || !usage.apps.some((a) => labels[a.pkg ? 'pkg:' + a.pkg : 'name:' + a.name.trim().toLowerCase()]))
-    return { stamp, focusedMinutes, distractedMinutes: null, score: null, reason: 'no-labels' }
-  const distractedMinutes = labelTotals(usage, labels).distracted
+  const essential=data.limits.filter(l=>l.essential)
+  const apps=usage.apps.filter(app=>!essential.some(l=>sameApp(l,app)))
+  if(!apps.some(app=>labelOf(labels,app)))return missing('no-labels')
+  const distractedMinutes=labelTotals({...usage,apps},labels).distracted
+  if(!sessions.length && distractedMinutes>0)return {stamp,focusedMinutes,distractedMinutes,score:null,reason:'no-session'}
   const total = focusedMinutes + distractedMinutes
   if (total === 0) return { stamp, focusedMinutes, distractedMinutes, score: null, reason: 'no-focus-and-no-distraction' }
   return { stamp, focusedMinutes, distractedMinutes, score: Math.round((100 * focusedMinutes) / total) }
@@ -71,10 +90,10 @@ export function correlate(pairs: Pair[]): Correlation {
 /** Days where both focus score and sleep are known. Same-day pairs only. */
 export function focusSleepPairs(data: Data, stamps: string[]): Pair[] {
   const pairs: Pair[] = []
-  for (const stamp of stamps) {
+  for (const stamp of new Set(stamps)) {
     const f = focusDay(data, stamp)
     const sleep = data.health[stamp]?.sleep
-    if (f.score !== null && typeof sleep === 'number' && sleep > 0) pairs.push({ x: sleep, y: f.score })
+    if (f.score !== null && data.usage[stamp]?.source!=='sample' && typeof sleep === 'number' && sleep > 0) pairs.push({ x: sleep, y: f.score })
   }
   return pairs
 }

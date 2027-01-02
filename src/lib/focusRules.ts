@@ -13,7 +13,7 @@
 //   is immediate.
 // - Android usage limits are warnings only in this app. Nothing here changes them.
 import type { AppLimit } from './limits.ts'
-import { hasTimeLimit } from './limits.ts'
+import { hasTimeLimit, limitDays, limitWindows } from './limits.ts'
 
 export const breakMinuteOptions = [5, 10, 15, 20, 30, 45, 60] as const
 export const maxBreaksPerDay = 4
@@ -193,9 +193,20 @@ export function classifyChange(before: AppLimit | undefined, after: AppLimit | u
   const opensThreshold = (l: AppLimit) => (l.opens && l.opens > 0 ? l.opens : Infinity)
   const hourThreshold = (l: AppLimit) => (l.hourMinutes && l.hourMinutes > 0 ? l.hourMinutes : Infinity)
   const rank = (l: AppLimit) => ruleRank[(l.rule === 'nudge' || l.rule === 'block' ? l.rule : 'remind') as keyof typeof ruleRank]
-  const daysOf = (l: AppLimit) => (l.days?.length ? new Set(l.days).size : 7)
-  const coverage = (l: AppLimit) =>
-    (l.windows?.length ? l.windows : [{ from: 0, to: 1440 }]).reduce((n, w) => n + (w.to - w.from), 0)
+  // A translated window of the same size may still remove guarded time.
+  // Compare the actual covered intervals, including touching/overlapping windows.
+  function covers(a: AppLimit,b:AppLimit){
+    const days=limitDays(a), windows=[...limitWindows(a)].sort((x,y)=>x.from-y.from)
+    return limitDays(b).every(d=>days.includes(d)) && limitWindows(b).every(w=>{
+      let end=w.from
+      for(const candidate of windows){
+        if(candidate.from>end)break
+        end=Math.max(end,candidate.to)
+        if(end>=w.to)return true
+      }
+      return false
+    })
+  }
   const dims: [number, number][] = [
     [timeThreshold(after), timeThreshold(before)],
     [opensThreshold(after), opensThreshold(before)],
@@ -205,16 +216,14 @@ export function classifyChange(before: AppLimit | undefined, after: AppLimit | u
     dims.some(([a, b]) => a > b) ||
     rank(after) < rank(before) ||
     (!!after.essential && !before.essential) ||
-    daysOf(after) > daysOf(before) ||
-    coverage(after) > coverage(before) ||
+    !covers(after,before) ||
     (after.cooldownMinutes ?? 0) < (before.cooldownMinutes ?? 0)
   if (weaker) return 'weaker'
   const stronger =
     dims.some(([a, b]) => a < b) ||
     rank(after) > rank(before) ||
     (!!before.essential && !after.essential) ||
-    daysOf(after) < daysOf(before) ||
-    coverage(after) < coverage(before) ||
+    !covers(before,after) ||
     (after.cooldownMinutes ?? 0) > (before.cooldownMinutes ?? 0)
   return stronger ? 'stronger' : 'same'
 }

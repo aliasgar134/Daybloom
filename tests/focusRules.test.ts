@@ -158,3 +158,14 @@ test('a break that is still running is unchanged by a due loosening', () => {
   const r = F.applyDue(waiting, T0 + min(11), [])
   assert.equal(r.state.mode, 'break')
 })
+
+test('moving, shrinking or dropping guarded hours is a loosening even if the new window is longer',()=>{
+  const mon=lim({days:[1],windows:[{from:480,to:600}]})
+  const moreDays={...mon,days:[1,2]}
+  assert.equal(F.classifyChange(mon,moreDays),'stronger')
+  assert.equal(F.classifyChange(moreDays,mon),'weaker')
+  assert.equal(F.classifyChange(mon,{...mon,days:[2]}),'weaker')
+  assert.equal(F.classifyChange(mon,{...mon,windows:[{from:540,to:720}]}),'weaker')
+  assert.equal(F.classifyChange(mon,{...mon,windows:[{from:480,to:550},{from:520,to:600}]}),'same')
+  assert.equal(F.classifyChange(mon,{...mon,windows:[{from:450,to:600}]}),'stronger')
+})

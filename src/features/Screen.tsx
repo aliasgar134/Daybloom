@@ -25,7 +25,8 @@ import { FocusScoreCard, HourStrip } from './FocusGuard.tsx'
 import { device } from '../lib/device.ts'
 import { AppIcon } from '../components/AppIcon.tsx'
 import { LimitsCard } from './Limits.tsx'
-import { matches } from '../lib/limits.ts'
+import { ScreenActivity } from './ScreenActivity.tsx'
+import { sameApp } from '../lib/limits.ts'
 import { Chart } from '../components/Chart.tsx'
 import {
   Button,
@@ -63,7 +64,7 @@ export function ScreenCard({
   const [period, setPeriod] = useState<'today' | 'yesterday' | 'week'>('today')
   const week = detail ? weekly : period === 'week'
   const stamp = date ?? (period === 'yesterday' ? offset(today, -1) : today)
-  const { minutes, usage, apps, change, count, points } = phoneStats(data, stamp, week)
+  const { minutes, usage, apps, change, count, points, days } = phoneStats(data, stamp, week)
   const connected = !sample && status === 'connected'
   const goal = data.goals.screen
   const top = apps.slice(0, 3)
@@ -92,7 +93,8 @@ export function ScreenCard({
         <>
           <div className="usage-summary">
             <TotalTime minutes={minutes} />
-            {change !== undefined ? (
+            {days.some((day)=>data.usage[day]?.partial) && <span className="hint">Partial activity</span>}
+            {change !== undefined && !days.some((day)=>data.usage[day]?.partial) ? (
               <div className="trend-line">
                 <span className={`change ${change > 0 ? 'up' : ''}`}>
                   {change > 0 ? <ArrowUpRight size={15} /> : change < 0 ? <ArrowDownRight size={15} /> : null}
@@ -187,13 +189,13 @@ export function ScreenPage() {
   const [range, rangeSet] = useState<'day' | 'week'>(screenStart?.week ? 'week' : 'day')
   const week = range === 'week'
   const { usage, minutes, total, apps, count, days, pickups } = phoneStats(data, stamp, week)
-  const peak = busiest(usage?.hourly)
-  const totals = labelTotals(usage, data.appLabels)
+  const partial = days.some((day) => data.usage[day]?.partial)
+  const peak = partial ? undefined : busiest(usage?.hourly)
+  const totals = labelTotals(week?undefined:usage, data.appLabels)
   const labelled = totals.productive + totals.neutral + totals.distracted > 0
   const daily = data.goals.screen
   const connected = status === 'connected' && !sample
   const left = Math.abs(daily - minutes)
-  const topAppSum = apps.reduce((n, a) => n + a.minutes, 0)
   const link = sample
     ? 'Sample data'
     : status === 'web'
@@ -262,6 +264,7 @@ export function ScreenPage() {
       <div className="page-grid">
         <div className="stack">
           <ScreenCard detail date={stamp} weekly={week} onDate={pick} />
+          {!week && <ScreenActivity key={stamp} day={stamp}/>}
           <section className="card info-card">
             <CardTitle
               icon={Target}
@@ -286,7 +289,7 @@ export function ScreenPage() {
               <div>
                 <Hand />
                 <span>{week ? 'Avg. unlocks' : 'Unlocks'}</span>
-                <strong>{pickups ?? '—'}</strong>
+                <strong>{partial ? '—' : pickups ?? '—'}</strong>
               </div>
               <div>
                 <Clock3 />
@@ -304,9 +307,9 @@ export function ScreenPage() {
               tone="purple"
               aside={<span className="hint">{week ? '7-day total' : labelDay(stamp, today, false)}</span>}
             />
-            {usage?.partial && (
+            {partial && (
               <p className="hint">
-                Part of this day was read without knowing the phone’s state at its start, so some totals may be low.
+                Some activity is missing or capped. Totals may be low. Partial records do not trigger hourly or opens reminders.
               </p>
             )}
             {labelled && (
@@ -318,11 +321,8 @@ export function ScreenPage() {
             )}
             {apps.length ? (
               <div className="app-breakdown">
-                {[
-                  ...apps,
-                  ...(total > topAppSum ? [{ name: 'Other', minutes: total - topAppSum, pkg: '' }] : []),
-                ].map((a, i) => (
-                  <div className="app-line" key={i}>
+                {apps.map((a) => (
+                  <div className="app-line" key={labelKey(a)}>
                     <AppIcon app={a} size={34} />
                     <div>
                       <div className="spread">
@@ -330,14 +330,13 @@ export function ScreenPage() {
                         <span>{duration(a.minutes)}</span>
                       </div>
                       <Progress value={a.minutes} total={total} />
-                      {i < apps.length && <HourStrip hourly={a.hourly} name={a.name} />}
-                      {i < apps.length && (
+                      {!week && <HourStrip hourly={a.hourly} name={a.name} partial={partial} />}
                         <div className="app-meta">
-                          <span>
-                            {a.opens === undefined
+                          {!week && <span>
+                            {a.opens === undefined || usage?.partial
                               ? 'Opens unknown'
                               : `${a.opens} ${a.opens === 1 ? 'open' : 'opens'} (estimated)`}
-                          </span>
+                          </span>}
                           <label>
                             <span className="sr-only">Label for {a.name}</span>
                             <select
@@ -360,19 +359,16 @@ export function ScreenPage() {
                             </select>
                           </label>
                         </div>
-                      )}
                     </div>
-                    {i < apps.length && (
                       <IconButton
                         label={'Daily limit for ' + a.name}
                         className="app-quick-limit"
                         onClick={() =>
-                          open({ kind: 'limit', app: a, limit: data.limits.find((l) => matches(l, a)) })
+                          open({ kind: 'limit', app: a, limit: data.limits.find((l) => sameApp(l, a)) })
                         }
                       >
                         <Clock3 size={16} />
                       </IconButton>
-                    )}
                   </div>
                 ))}
               </div>

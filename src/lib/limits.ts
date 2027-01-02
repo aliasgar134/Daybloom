@@ -39,33 +39,39 @@ export const limitRules: { id: LimitRule; label: string; note: string }[] = [
   },
   {
     id: 'nudge',
-    label: 'Nudge with a pause screen',
-    note: 'Daybloom shows its own pause screen when you open the app after the limit, then lets you in.',
+    label: 'Pause reminder',
+    note: 'An optional pause inside Daybloom. Other apps remain available.',
   },
   {
     id: 'block',
-    label: 'Block on supported phones only',
-    note: 'Android can genuinely hide an app only when Daybloom is also allowed to watch what is open. On any other phone this stays a warning, and the app does not claim otherwise.',
+    label: 'Block preference',
+    note: 'This build offers reminders only. For device restrictions use Android Digital Wellbeing.',
   },
 ]
 
 export function matches(a: Pick<UsageApp, 'name' | 'pkg'>, b: Pick<UsageApp, 'name' | 'pkg'>) {
   return a.pkg && b.pkg ? a.pkg === b.pkg : a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
 }
-/** A limit has a time check unless it is opens-only (minutes 0 with opens above 0). */
-export function hasTimeLimit(limit: AppLimit) {
-  return limit.minutes > 0 || !(limit.opens && limit.opens > 0)
+// Explicit name search is useful for manual lookups. Applying a rule or an
+// exemption requires the same identity kind on both sides.
+export function sameApp(a: Pick<UsageApp,'name'|'pkg'>,b: Pick<UsageApp,'name'|'pkg'>) {
+  return Boolean(a.pkg)===Boolean(b.pkg) && matches(a,b)
 }
-export function limitStats(limit: AppLimit, usage?: Usage) {
-  const matched = usage?.apps.filter((a) => matches(limit, a)) ?? []
-  const known = !!matched.length || !!(usage?.source === 'device' && limit.pkg)
+/** Zero alone means a day away. With a different threshold it disables daily minutes. */
+export function hasTimeLimit(limit: AppLimit) {
+  return limit.minutes > 0 || (!(limit.opens && limit.opens > 0) && !(limit.hourMinutes && limit.hourMinutes > 0))
+}
+export function limitProgress(limit: AppLimit, usage?: Usage) {
+  const matched = usage?.apps.filter((a) => sameApp(limit, a)) ?? []
+  const completeList = usage?.source==='device' && !usage.partial && usage.apps.length < 40 && usage.apps.every(a=>!!a.pkg)
+  const known = matched.length>0 || !!(completeList && limit.pkg)
   const minutes = matched.reduce((n, a) => n + a.minutes, 0)
   // Opens are summed across matched rows. Missing opens count as unknown, not zero.
-  const opensKnown = matched.some((a) => typeof a.opens === 'number')
+  const opensKnown = !usage?.partial && matched.length>0 && matched.every((a) => Number.isSafeInteger(a.opens) && (a.opens??-1)>=0)
   const opens = matched.reduce((n, a) => n + (a.opens ?? 0), 0)
   // Hour peak is the most minutes any single hour had, summed over matched apps.
   // Unknown unless every matched app reports hours, so a partial picture never fires.
-  const hourly = matched.length && matched.every((a) => Array.isArray(a.hourly)) ? matched : undefined
+  const hourly = !usage?.partial && matched.length && matched.every((a) => Array.isArray(a.hourly) && a.hourly.length===24 && a.hourly.every(n=>Number.isInteger(n)&&n>=0&&n<=60)) ? matched : undefined
   const hourPeak = hourly
     ? Math.max(...Array.from({ length: 24 }, (_, h) => hourly.reduce((n, a) => n + (a.hourly?.[h] ?? 0), 0)))
     : undefined
@@ -79,9 +85,16 @@ export function limitStats(limit: AppLimit, usage?: Usage) {
     hourPeak,
     hourKnown: hourPeak !== undefined,
     known,
+    timeReached, opensReached, hourReached,
     reached: known && (timeReached || opensReached || hourReached),
     left: limit.minutes - minutes,
   }
+}
+
+// Retain the original summary shape for consumers outside Focus.
+export function limitStats(limit: AppLimit, usage?: Usage) {
+  const { minutes,opens,opensKnown,hourPeak,hourKnown,known,reached,left }=limitProgress(limit,usage)
+  return {minutes,opens,opensKnown,hourPeak,hourKnown,known,reached,left}
 }
 
 // ------------------------------------------------------------ schedules ---
@@ -150,20 +163,20 @@ export function enforcedRule(limit: AppLimit, support?: LimitSupport): LimitRule
   if (limit.essential) return 'remind'
   const rule = ruleFor(limit)
   if (rule === 'remind') return 'remind'
-  if (rule === 'nudge') return support?.nudge === false ? 'remind' : 'nudge'
+  if (rule === 'nudge') return support?.nudge === true ? 'nudge' : 'remind'
   return support?.block ? 'block' : 'remind'
 }
 export function releaseActive(limit: AppLimit, now: number = Date.now()) {
-  return typeof limit.releasedUntil === 'number' && limit.releasedUntil > now
+  return typeof limit.releasedUntil === 'number' && limit.releasedUntil > now && limit.releasedUntil-now<=86400000
 }
 export function cooldownActive(limit: AppLimit, usage: Usage | undefined, now: number = Date.now()) {
   if (!limit.cooldownMinutes) return false
   const reached = limitStats(limit, usage).reached
   if (!reached) return false
-  // The cooldown starts when the limit was first passed today. Once the usage
-  // is recorded the window cannot be shorter than this cooldown.
+  // An older usage record has no reliable anchor for a cooldown. Never
+  // invent one from an absent or future timestamp.
   const stamp = usage?.updatedAt ?? 0
-  if (!stamp) return true
+  if (!stamp || stamp>now) return false
   return now - stamp < limit.cooldownMinutes * 60_000
 }
 /**
