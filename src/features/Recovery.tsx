@@ -207,7 +207,10 @@ export function RecoveryPage({ panels }: { panels?: React.ReactNode }) {
               <h2>Private check-in</h2>
               <p>Keep personal notes in the passphrase-protected log. It stays on this device and is excluded from regular backups.</p>
               <Button tone="soft" onClick={() => open({ kind: 'private' })}>Open private log</Button>
-              <p className="db-well-hint">Avoid entering sensitive details in ordinary capture. That history can be included in backups.</p>
+              <p className="db-well-hint">
+                Use the private log for sensitive details. Ordinary Capture saves submitted text before you
+                confirm a suggestion. Cancelling can leave that text in your journal and regular backups.
+              </p>
               <Button id="db-start-review" tone="text" onClick={e => show('review', e.currentTarget)}>
                 Review older records
               </Button>

@@ -69,10 +69,17 @@ function EarlierRecords({ records }: { records: RecoveryState }) {
           {!sample && <DeleteControl label="Remove plan" onDelete={() => remove({ kind: 'plan', index, item: plan })} />}
         </>
       )} />
+      {urges.length > 0 && (
+        <p className="db-well-hint">
+          Earlier Capture could fill in the time, set intensity to 3 out of 5 and infer an outcome.
+          These saved values may differ from what you experienced.
+        </p>
+      )}
       <OlderList items={urges} title="Earlier check-ins" render={(event, index) => (
         <>
           <strong>{event.day} · {event.time}</strong>
-          <p>Reported intensity · {event.intensity} / 5</p>
+          <p>Saved intensity · {event.intensity} / 5</p>
+          <p>Marked as resisted · {event.resisted ? 'Yes' : 'No'}</p>
           {event.trigger && <p>Situation · {event.trigger}</p>}
           {event.strategy && <p>Strategy · {event.strategy}</p>}
           {event.note && <p>{event.note}</p>}
