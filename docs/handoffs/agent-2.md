@@ -83,3 +83,13 @@ The preceding planner SHA was [2f4ef527710fbd88c92f9ab6bd23147cf356dfc3](https:/
 - `npm run build` passed with typecheck. `npm run test:e2e -- tests/wellnessViews.spec.ts` passed 6/6 including scoped axe, reduced motion, enlarged text, keyboard, sample exclusion, actual storage reads and undo. Upcoming work covers night records, routines, protected check-ins and final regression evidence.
 
 - `npm test` passed 320/320.
+
+## Night journal
+
+The preceding Health change was verified at [69e42065bef06b88ddaf58c99963adb4e329bebc](https://github.com/aliasgar134/Daybloom/commit/69e42065bef06b88ddaf58c99963adb4e329bebc). [Sleep on mobile](../food-wellness/evidence/sleep-390.png) uses the same bundled sample journal as the original screen.
+
+**DONE.** A blank entry accepts bed/wake clocks or a duration, with an optional rating and watch breakdown. The four entered stage values must account for a timed interval. The duration excludes awake time. Timezone changes call for the explicit duration option. The separate copy to the Health check-in is opt-in and reversible. The 14-date report counts each date once, uses a check-in when there’s no separate record, omits conflicting dates, and distinguishes missing from zero. Imported nights keep their source and duration-only records have no assigned bedtime. A calculator uses the user’s wake time, chosen sleep duration and optional wind-down interval. No alarm, completion or goal is inferred.
+
+- Files are `src/features/{Sleep,WellnessNight}.tsx`, `src/features/wellnessSleep.css`, `src/lib/wellnessSleep.ts`, `tests/{wellnessSleep.test,wellnessViews.spec}.ts`, the capture and this report.
+- **For Agent 3.** Please review `maintenance.sleepInsights` before reusing in other reports. It previously took 14 entries and summed same-date records. `sleepReview(data, until)` uses 14 dates and reports conflicts. `suggestedBedtime` can produce fractional minute strings for some fractional hours. This view now uses integer minutes. New skin and recovery work follows separately.
+- `npm test` passed 324/324, including all 1,439 possible whole-minute durations below one day for three wake times. `npm run build` passed. `npm run test:e2e -- tests/wellnessViews.spec.ts` passed 10/10 across mobile and desktop with stage consistency, check-in isolation, imported duration, date change, undo, reload, 320 px, 200% text and scoped axe checks.

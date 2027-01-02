@@ -120,3 +120,76 @@ test('check-in keyboard focus, reduced motion and blank dates on a narrow phone'
   await expect(page.locator('.db-pace')).toHaveCount(0)
   await expect(page.locator('.db-paired')).toContainText('0 of 14 nights')
 })
+
+test('sleep editor starts blank, validates stages and keeps prior health on edit or delete', async ({
+  page,
+}) => {
+  await visit(page, 'sleep')
+  await button(page, 'Log night').click()
+  const form = page.getByRole('form', { name: 'Sleep record' })
+  await expect(form.getByLabel('Bedtime')).toHaveValue('')
+  await expect(form.getByLabel('Wake time')).toHaveValue('')
+  await expect(form.locator('.db-soft-options [aria-pressed=true]')).toHaveCount(0)
+  await form.getByLabel('Bedtime').fill('23:30')
+  await form.getByLabel('Wake time').fill('07:30')
+  await form.getByLabel('Include stages from a sleep report').check()
+  for (const [label, value] of [
+    ['Deep', '85'],
+    ['Light', '270'],
+    ['REM', '95'],
+    ['Awake', '35'],
+  ]) {
+    await form.getByLabel(label + ' (min)').fill(value)
+  }
+  await button(form, 'Save night').click()
+  await expect(form.getByRole('alert')).toContainText('must match')
+  await form.getByLabel('Awake (min)').fill('30')
+  await button(form, 'Restful').click()
+  await form.getByLabel('Also copy this duration').check()
+  await expect(form).toContainText('7h 30m estimated sleep')
+  await button(form, 'Save night').click()
+  await expect(button(page, 'Edit night')).toBeVisible()
+  await page.reload()
+  const saved = await journal(page)
+  expect(saved.life!.sleep[day]).toMatchObject([{ start: '2027-01-01T23:30:00', minutes: 450, quality: 5 }])
+  expect(saved.health[day]).toEqual({ sleep: 450 })
+  await button(page, 'Edit night').click()
+  await form.getByLabel('Include stages from a sleep report').uncheck()
+  await button(form, 'Duration only').click()
+  await form.getByLabel('Minutes asleep').fill('410')
+  await button(form, 'Save changes').click()
+  await expect(page.locator('.db-night-journal')).toContainText('may overlap or disagree')
+  expect((await journal(page)).health[day]?.sleep).toBe(450)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.db-night-journal')).toContainText('Restful')
+  await button(page, 'Remove night').click()
+  await button(page, 'Confirm').click()
+  await expect(button(page, 'Log night')).toBeVisible()
+  expect((await journal(page)).health[day]?.sleep).toBe(450)
+  expect((await journal(page)).life?.sleep[day]).toBeUndefined()
+  await button(page, 'Undo').click()
+  expect((await journal(page)).life?.sleep[day]).toEqual(saved.life?.sleep[day])
+})
+
+test('sleep review renders gaps, imported durations and clock arithmetic on a narrow phone', async ({
+  page,
+}) => {
+  const data = emptyData()
+  data.life!.sleep[day] = [{ id: 'sample-source', day, minutes: 431, source: 'device' }]
+  await visit(page, 'sleep', data)
+  const book = page.locator('.db-night-journal')
+  await expect(book).toContainText('7h 11m · Device')
+  await expect(book).toContainText('Duration only')
+  await expect(button(page, 'Edit night')).toHaveCount(0)
+  await page.getByText('Bedtimes & stage estimates').click()
+  await expect(page.locator('.db-night-summary')).toContainText('No bedtime recorded')
+  await page.getByLabel('Wake-up goal').fill('08:00')
+  await page.getByLabel('Sleep goal (min)').fill('475')
+  await page.getByLabel('Wind-down time in minutes').fill('20')
+  await expect(page.locator('.db-night-plan')).toContainText('23:45 the day before waking')
+  await expect(page.locator('.db-night-plan')).toContainText('00:05 on the wake date')
+  await button(page, 'Previous day').click()
+  await button(page, 'Log night').click()
+  await accessible(page, '.db-sleep-page')
+  await largeText(page)
+})

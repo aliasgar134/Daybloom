@@ -1,224 +1,238 @@
 import { useMemo, useState } from 'react'
-import { BedDouble, Clock3, Moon, Sun, Plus } from 'lucide-react'
-import { Button } from '../components/common.tsx'
+import { Clock3, Moon, Sunrise } from 'lucide-react'
+import { Button, CardTitle, DateSwitch, LinkButton } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { newId } from '../lib/model.ts'
-import { formatDate, offset } from '../lib/dates.ts'
-import { sleepGuidance, sleepInsights, suggestedBedtime } from '../lib/maintenance.ts'
-import type { SleepRecord } from '../lib/life.ts'
+import { duration, formatDate } from '../lib/dates.ts'
+import { bedtimePlan, sleepReview } from '../lib/wellnessSleep.ts'
+import { NightJournal } from './WellnessNight.tsx'
+import { WellnessArt } from './WellnessArt.tsx'
+import { GentleChoice } from './WellnessPause.tsx'
+import './wellnessSleep.css'
 
-export function SleepPage({ panels }: { panels?: React.ReactNode }) {
-  const { data, update, today, toast, sample } = useApp()
-  const sleep = data.life?.sleep ?? {}
-  const insights = useMemo(() => sleepInsights(sleep), [sleep])
-  const [night, setNight] = useState(today)
-  const [bed, setBed] = useState('23:00')
-  const [wake, setWake] = useState('07:00')
-  const [quality, setQuality] = useState(3)
-  const [deep, setDeep] = useState('')
-  const [light, setLight] = useState('')
-  const [rem, setRem] = useState('')
-  const [awake, setAwake] = useState('')
-
-  const nights = insights.nights.slice(-7)
-  const max = Math.max(...nights.map((n) => n.minutes), 480)
-  const stageTotal = insights.stages ? insights.stages.deep + insights.stages.light + insights.stages.rem + insights.stages.awake : 0
-
-  function addNight() {
-    if (sample) return toast('Sample space is read-only.')
-    const [bh, bm] = bed.split(':').map(Number)
-    const [wh, wm] = wake.split(':').map(Number)
-    const bedMins = bh * 60 + bm
-    const wakeMins = wh * 60 + wm
-    let minutes = wakeMins - bedMins
-    if (minutes <= 0) minutes += 1440
-    if (minutes <= 0 || minutes > 1440) return toast('Check the bed and wake times.')
-    const stages =
-      deep && light && rem && awake
-        ? { deep: Number(deep), light: Number(light), rem: Number(rem), awake: Number(awake) }
-        : undefined
-    const record: SleepRecord = {
-      id: newId(),
-      day: night,
-      start: `${bedMins > wakeMins ? offset(night, -1) : night}T${bed}:00`,
-      end: `${night}T${wake}:00`,
-      minutes,
-      source: 'manual',
-      quality,
-      stages,
-    }
-    update((d) => {
-      if (!d.life) return d
-      return {
-        ...d,
-        health: { ...d.health, [night]: { ...d.health[night], sleep: minutes } },
-        life: { ...d.life, sleep: { ...d.life.sleep, [night]: [...(d.life.sleep[night] ?? []), record] } },
-      }
-    })
-    toast('Night saved')
-  }
-
-  const wakeTarget = wake
-  const suggested = suggestedBedtime(wakeTarget, 8)
-
+function NightSummary({ until, choose }: { until: string; choose: (day: string) => void }) {
+  const { data } = useApp()
+  const report = useMemo(() => sleepReview(data, until), [data.life?.sleep, data.health, until])
+  const { average, known, bedtime, conflicts, span, stages, stageCount, spread, timed } = report
+  const max = Math.max(1, ...span.map((n) => n.minutes ?? 0))
   return (
-    <div className="page sleep-page">
+    <section className="card db-night-summary">
+      <div className="db-well-split db-night-lead">
+        <div>
+          <h2>Last 14 nights</h2>
+          <strong>{average === undefined ? 'No nights yet' : duration(average)}</strong>
+          <p>
+            {average === undefined
+              ? 'Start with a night you remember.'
+              : 'Average of ' + known + ' recorded ' + (known === 1 ? 'night' : 'nights')}
+          </p>
+        </div>
+        <WellnessArt scene="night" />
+      </div>
+      <div className="db-night-week" role="group" aria-label="Last seven wake dates">
+        {span.slice(-7).map((n) => {
+          const label = formatDate(n.day, { month: 'short', day: 'numeric' })
+          const reading = n.ambiguous ? 'Review' : n.minutes === undefined ? 'Missing' : duration(n.minutes)
+          return (
+            <button key={n.day} aria-pressed={n.day === until} type="button" onClick={() => choose(n.day)}>
+              <span className="db-night-plot" aria-hidden>
+                {n.minutes === undefined ? (
+                  <span>{n.ambiguous ? '?' : '–'}</span>
+                ) : (
+                  <i style={{ height: (n.minutes / max) * 100 + '%' }} />
+                )}
+              </span>
+              <strong>{Number(n.day.slice(-2))}</strong>
+              <span>{formatDate(n.day, { weekday: 'short' })}</span>
+              <span className="db-night-reader">
+                {label} · {reading}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="db-well-hint">
+        Last 7 nights · Select a date to review. A dash means no entry.{' '}
+        {conflicts ? 'A question mark means the records need a review.' : ''}
+      </p>
+      {!!conflicts && (
+        <p className="db-warning">
+          {conflicts} {conflicts === 1 ? 'date needs' : 'dates need'} review in this fortnight. The figures
+          below use unambiguous dates.
+        </p>
+      )}
+      <details>
+        <summary>All 14 nights</summary>
+        {span
+          .slice()
+          .reverse()
+          .map((n) => (
+            <button className="db-night-line" type="button" key={n.day} onClick={() => choose(n.day)}>
+              <span>{formatDate(n.day, { month: 'short', day: 'numeric', weekday: 'short' })}</span>
+              <strong>
+                {n.ambiguous ? 'Review' : n.minutes === undefined ? 'No record' : duration(n.minutes)}
+              </strong>
+            </button>
+          ))}
+        <p className="db-well-hint">
+          Each date counts once. We use your Health duration if there’s no separate night. Dates with more
+          than one sleep record or a conflicting check-in stay out of averages.
+        </p>
+      </details>
+      <details>
+        <summary>Bedtimes & stage estimates</summary>
+        {bedtime !== undefined ? (
+          <p className="db-well-hint">
+            {timed === 1 ? 'Recorded bedtime' : 'Mean bedtime'} · {bedtime} across {timed} timed{' '}
+            {timed === 1 ? 'night' : 'nights'}.{' '}
+            {spread !== undefined ? 'Earliest to latest spans ' + duration(spread) + '.' : ''}
+          </p>
+        ) : (
+          <p className="db-well-hint">
+            {!timed
+              ? 'No bedtime recorded in this period. Duration-only nights don’t give us a bedtime.'
+              : 'Bedtimes span 12 hours or more. Check the individual dates instead.'}
+          </p>
+        )}
+        {stages ? (
+          <>
+            <p className="db-well-hint">
+              Stage averages from {stageCount} {stageCount === 1 ? 'night' : 'nights'} with a matching
+              breakdown. Wearable estimates can vary.
+            </p>
+            <dl className="db-stage-list">
+              {Object.entries(stages).map(([name, value]) => (
+                <div key={name}>
+                  <dt>{name === 'rem' ? 'REM' : name[0].toUpperCase() + name.slice(1)}</dt>
+                  <dd>{duration(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : (
+          <p className="db-well-hint">No complete stage reports that match a logged sleep duration.</p>
+        )}
+      </details>
+    </section>
+  )
+}
+function WindDown() {
+  const { data, today } = useApp()
+  const [wake, when] = useState('')
+  const [goal, target] = useState('')
+  const [minutes, prepare] = useState('')
+  const result = bedtimePlan(wake, +goal, +minutes)
+  return (
+    <section className="card db-wind-down">
+      <CardTitle icon={Sunrise} tone="orange" title="Wind down" />
+      <p className="db-well-hint">
+        Choose a wake time and how long you’d like to sleep. This is a planning aid. It won’t set an alarm or
+        log a night.
+      </p>
+      <div className="form">
+        <div className="db-form-grid">
+          <label>
+            Wake-up goal
+            <input type="time" value={wake} onChange={(e) => when(e.target.value)} />
+          </label>
+          <label>
+            Sleep goal (min)
+            <input
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="1439"
+              step="1"
+              value={goal}
+              onChange={(e) => target(e.target.value)}
+            />
+          </label>
+        </div>
+        {!!data.goals.sleep && data.goals.sleep < 1440 && (
+          <Button tone="text" onClick={() => target(String(data.goals.sleep))}>
+            Use Health goal · {duration(data.goals.sleep)}
+          </Button>
+        )}
+        <label>
+          Wind-down time in minutes (optional)
+          <input
+            type="number"
+            inputMode="numeric"
+            min="0"
+            max="180"
+            placeholder="0"
+            value={minutes}
+            onChange={(e) => prepare(e.target.value)}
+          />
+        </label>
+        {result ? (
+          <div className="db-night-plan" role="status">
+            {+minutes > 0 && (
+              <p>
+                Start winding down at <strong>{result.prepare}</strong>
+                {result.startEarlier ? ' the day before waking' : ''}.
+              </p>
+            )}
+            <p>
+              <Clock3 size={16} /> Aim for bed at <strong>{result.bed}</strong>
+              {result.earlier ? ' the day before waking' : ' on the wake date'}.
+            </p>
+          </div>
+        ) : wake && goal ? (
+          <p className="db-well-hint" role="status">
+            Use whole minutes, at most 180 to wind down and less than 24 hours combined.
+          </p>
+        ) : null}
+      </div>
+      <details>
+        <summary>Quiet ideas for tonight</summary>
+        <GentleChoice night energy={data.health[today]?.energy} />
+        <p className="db-well-hint">This choice lasts only while this page is open.</p>
+      </details>
+    </section>
+  )
+}
+export function SleepPage({ panels }: { panels?: React.ReactNode }) {
+  const { today, navigate } = useApp()
+  const [selected, choose] = useState('')
+  const day = selected || today
+  return (
+    <div className="page db-well-page db-sleep-page">
       <header className="page-head">
         <div>
-          <h1>
-            <BedDouble size={28} /> Sleep
-          </h1>
-          <p>Your nights, regularity and a bedtime suggestion built only from what you entered.</p>
+          <h1>Sleep</h1>
+          <p>From bedtime to morning</p>
         </div>
+        <LinkButton onClick={() => navigate('health')}>Health</LinkButton>
       </header>
       {panels}
-
-      <div className="sleep-grid">
-        <section className="card sleep-summary">
-          <h2>
-            <Moon size={18} /> Last 14 nights
-          </h2>
-          {insights.average === undefined ? (
-            <p className="hint">No nights logged yet.</p>
-          ) : (
-            <>
-              <div className="metric-row">
-                <div>
-                  <strong>{(insights.average / 60).toFixed(1)}h</strong>
-                  <small>average</small>
-                </div>
-                <div>
-                  <strong>{insights.consistency === undefined ? '—' : Math.round(insights.consistency * 100) + '%'}</strong>
-                  <small>regularity</small>
-                </div>
-                <div>
-                  <strong>{insights.bedAvg ? minutesToClock(insights.bedAvg) : '—'}</strong>
-                  <small>{insights.bedAvg ? 'average bedtime' : 'no measured bedtime'}</small>
-                </div>
-              </div>
-              <p className={'hint small ' + (insights.enough ? 'good' : 'warn')}>
-                CDC guidance for adults is 7 or more hours a night. You are {insights.enough ? 'meeting' : 'below'} that on
-                average. This is guidance, not medical advice.
-              </p>
-              {insights.untimedNights > 0 && (
-                <p className="hint small">
-                  {insights.untimedNights} night{insights.untimedNights > 1 ? 's' : ''} had a duration but no measured start
-                  and end. {insights.untimedNights > 1 ? 'They are' : 'It is'} counted in the average and left out of the
-                  bedtime and regularity figures, because no bedtime was reported.
-                </p>
-              )}
-            </>
-          )}
-          <div className="bars" role="img" aria-label="Sleep hours per night for the last seven recorded nights">
-            {nights.map((n) => (
-              <div key={n.day} className="bar-col" title={`${formatDate(n.day, { month: 'short', day: 'numeric' })}: ${(n.minutes / 60).toFixed(1)} h`}>
-                <div className="bar-track">
-                  <i style={{ height: `${(n.minutes / max) * 100}%` }} />
-                </div>
-                <small>{formatDate(n.day, { day: 'numeric' })}</small>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="card sleep-log">
-          <h2>
-            <Plus size={18} /> Log a night
-          </h2>
-          <label>
-            Night of
-            <input type="date" value={night} max={today} onChange={(e) => setNight(e.target.value)} />
-          </label>
-          <div className="row">
-            <label>
-              Bedtime
-              <input type="time" value={bed} onChange={(e) => setBed(e.target.value)} />
-            </label>
-            <label>
-              Wake
-              <input type="time" value={wake} onChange={(e) => setWake(e.target.value)} />
-            </label>
-          </div>
-          <label>
-            Quality {quality}/5
-            <input type="range" min={1} max={5} value={quality} onChange={(e) => setQuality(Number(e.target.value))} />
-          </label>
-          <details>
-            <summary>Stages (optional, from your watch)</summary>
-            <div className="row">
-              <label>
-                Deep
-                <input type="number" value={deep} onChange={(e) => setDeep(e.target.value)} min={0} max={720} />
-              </label>
-              <label>
-                Light
-                <input type="number" value={light} onChange={(e) => setLight(e.target.value)} min={0} max={720} />
-              </label>
-              <label>
-                REM
-                <input type="number" value={rem} onChange={(e) => setRem(e.target.value)} min={0} max={720} />
-              </label>
-              <label>
-                Awake
-                <input type="number" value={awake} onChange={(e) => setAwake(e.target.value)} min={0} max={720} />
-              </label>
-            </div>
-            <p className="hint small">Watch stage estimates are estimates, not a sleep study.</p>
-          </details>
-          <Button onClick={addNight}>Save night</Button>
-        </section>
-
-        <section className="card sleep-plan">
-          <h2>
-            <Clock3 size={18} /> Plan a bedtime
-          </h2>
-          <p className="hint small">
-            Set the time you need to wake up and a target. Daybloom only does the arithmetic — it does not know your body’s
-            best time to sleep.
-          </p>
-          <div className="row">
-            <label>
-              Wake at
-              <input type="time" value={wakeTarget} onChange={(e) => setWake(e.target.value)} />
-            </label>
-          </div>
-          <p className="big-time">
-            <Sun size={18} /> To wake at {wakeTarget}, aim for bed around <strong>{suggested}</strong> for 8 hours.
-          </p>
-          <p className="hint small">Most people also need 15–20 minutes to fall asleep. Adjust as you learn your own pattern.</p>
-          <img className="edu-art" src="/illustrations/sleep-regularity.svg" alt="Two clusters of dots show steady bed and wake times" />
-        </section>
-
-        {insights.stages && stageTotal > 0 && (
-          <section className="card sleep-stages">
-            <h3>Average stages (estimated)</h3>
-            <ul>
-              <li>
-                <i style={{ width: `${(insights.stages.deep / stageTotal) * 100}%`, background: '#4a6b8a' }} /> Deep{' '}
-                {Math.round(insights.stages.deep)} min
-              </li>
-              <li>
-                <i style={{ width: `${(insights.stages.light / stageTotal) * 100}%`, background: '#6b9bc0' }} /> Light{' '}
-                {Math.round(insights.stages.light)} min
-              </li>
-              <li>
-                <i style={{ width: `${(insights.stages.rem / stageTotal) * 100}%`, background: '#8f7bb0' }} /> REM{' '}
-                {Math.round(insights.stages.rem)} min
-              </li>
-              <li>
-                <i style={{ width: `${(insights.stages.awake / stageTotal) * 100}%`, background: '#c0a060' }} /> Awake{' '}
-                {Math.round(insights.stages.awake)} min
-              </li>
-            </ul>
-            <p className="hint small">Across {insights.stages.count} night(s) with stage data. {sleepGuidance.source}.</p>
-          </section>
+      <div className="toolbar spread">
+        <DateSwitch value={day} onChange={choose} />
+        {day !== today && (
+          <LinkButton arrow={false} onClick={() => choose('')}>
+            Back to today
+          </LinkButton>
         )}
+      </div>
+      <div className="page-grid">
+        <div className="stack">
+          <NightSummary until={day} choose={choose} />
+          <NightJournal day={day} key={day} />
+        </div>
+        <div className="stack">
+          <WindDown />
+          <section className="card">
+            <CardTitle icon={Moon} tone="purple" title="About these numbers" />
+            <p className="db-well-hint">
+              The date is the morning you woke up. Bed and wake times estimate time in bed unless you enter
+              awake minutes. A clock or a wearable can’t tell you how rested you feel.
+            </p>
+            <p className="db-well-hint">
+              Needs vary by age and circumstances. If tiredness or sleep problems affect your day, consider
+              speaking with a healthcare professional.
+            </p>
+          </section>
+        </div>
       </div>
     </div>
   )
-}
-
-function minutesToClock(total: number) {
-  const m = ((Math.round(total) % 1440) + 1440) % 1440
-  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 }
