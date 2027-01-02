@@ -1,0 +1,74 @@
+.db-water .card-title,
+.db-water-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+.db-water .db-water-value {
+  color: #265c73;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.db-water-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+  gap: 0.55rem;
+  margin: 1rem 0 0.75rem;
+}
+.db-water .btn {
+  padding: 0.6rem 0.4rem;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  white-space: normal;
+  font-size: 0.92rem;
+}
+.db-water .btn.soft {
+  background: #e6f3f9;
+  color: #23536c;
+}
+.db-water .btn.soft:hover {
+  background: #d2ebf5;
+}
+.db-water summary {
+  font-size: 0.96rem;
+  font-weight: 650;
+  color: var(--green);
+  padding: 0.72rem 0;
+  cursor: pointer;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.db-water details {
+  border-top: 1px solid var(--border);
+  margin-top: 0.85rem;
+}
+.db-water .hint,
+.db-water-pending p {
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.db-water-pending {
+  background: #fff5de;
+  margin-top: 0.9rem;
+  padding: 0.95rem;
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.db-water-pending .btn {
+  padding: 0.55rem 0.85rem;
+  margin: 0.5rem 0.5rem 0 0;
+}
+.db-water [role='alert'] {
+  color: var(--danger);
+  font-size: 0.94rem;
+  line-height: 1.5;
+  margin-top: 0.55rem;
+}
+.db-water-edit .btn {
+  padding: 0.65rem 0.85rem;
+}
+.db-water .form {
+  margin: 0.5rem 0;
+}

@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChefHat, Droplets, ListChecks, Plus, Trash2 } from 'lucide-react'
-import { Button, CardTitle, Progress, Sheet } from '../components/common.tsx'
+import { BookOpen, ChefHat, ListChecks, Plus, Trash2 } from 'lucide-react'
+import { Button, CardTitle, Sheet } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
 import { meals, precision, scale, type Food, type Meal } from '../lib/food.ts'
 import { loadCatalogue } from '../lib/catalog.ts'
 import {
-  addWater,
   freshMealPlan,
   groceryList,
   portionGrams,
   logPlanned,
   recipePreview,
-  waterFor,
   type MealPlanDay,
   type PlanSlot,
   type Recipe,
@@ -489,75 +487,6 @@ export function GroceryListCard({ days }: { days: string[] }) {
           </p>
         </>
       )}
-    </section>
-  )
-}
-
-export function WaterGoalCard({ day }: { day: string }) {
-  const { plan, mutate } = useMealPlan()
-  const { data, update, toast, sample } = useApp()
-  const goal = data.goals.water || 2000
-  // The diary's own water figure and the plan's sips are separate: the plan
-  // records what was added here, and the health log keeps anything imported.
-  const planned = waterFor(plan, day)
-  return (
-    <section className="card water-goal-card">
-      <CardTitle icon={Droplets} tone="blue" title="Water goal" />
-      <div className="spread">
-        <strong>{planned} ml</strong>
-        <span className="subtle">of {goal} ml planned</span>
-      </div>
-      <Progress total={goal} value={planned} tone="blue" />
-      {!sample && (
-        <div className="chips">
-          {[250, 500].map((ml) => (
-            <Button
-              key={ml}
-              tone="pale"
-              className="small"
-              onClick={() => {
-                mutate((p) => addWater(p, day, ml))
-                toast(`Added ${ml} ml`)
-              }}
-            >
-              +{ml} ml
-            </Button>
-          ))}
-          <Button
-            tone="text"
-            className="small"
-            onClick={() => {
-              mutate((p) => addWater(p, day, -250))
-              toast('Removed 250 ml')
-            }}
-          >
-            −250 ml
-          </Button>
-          <Button
-            tone="text"
-            className="small"
-            onClick={() => {
-              const now = waterFor(plan, day)
-              update((d) => {
-                const current = d.health[day]?.water || 0
-                return {
-                  ...d,
-                  health: { ...d.health, [day]: { ...d.health[day], water: current + Math.max(0, now) } },
-                }
-              })
-              mutate((p) => ({ ...p, water: { ...p.water, [day]: 0 } }))
-              toast('Moved today’s water into the health log')
-            }}
-            disabled={planned <= 0}
-          >
-            Move to health log
-          </Button>
-        </div>
-      )}
-      <p className="hint small">
-        The target is the same daily water goal set in Settings. Nothing here changes the water already in
-        your health log unless you press “Move to health log”.
-      </p>
     </section>
   )
 }

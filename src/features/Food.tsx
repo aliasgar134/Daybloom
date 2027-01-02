@@ -15,7 +15,8 @@ import {
   Utensils,
 } from 'lucide-react'
 import { useApp, type Panel } from '../lib/context.tsx'
-import { GroceryListCard, MealPlanCard, RecipesCard, WaterGoalCard } from './MealPlanning.tsx'
+import { GroceryListCard, MealPlanCard, RecipesCard } from './MealPlanning.tsx'
+import { WaterGoalCard } from './FoodWater.tsx'
 import { FavouritesCard } from './Favourites.tsx'
 import { weekDays } from '../lib/maintenance.ts'
 import {
@@ -56,7 +57,9 @@ import {
 import { newId } from '../lib/model.ts'
 import { composeFood } from '../lib/food.ts'
 import { loadCatalogue } from '../lib/catalog.ts'
-import { offset } from '../lib/dates.ts'
+import { offset, clock } from '../lib/dates.ts'
+import { intervalChange, mealInterval, allowedInterval } from '../lib/foodIntervals.ts'
+import type { TimeBlock } from '../lib/life.ts'
 import { FoodArt, FoodPlate, FoodTile } from './FoodArt.tsx'
 import { FoodReport, Energy, MiniNutrients, NutrientList } from './FoodProgress.tsx'
 import {
@@ -90,6 +93,9 @@ type Result = ReturnType<typeof diary>
 function Meals({ day, result }: { day: string; result: Result }) {
   const { data, open, today, update, toast } = useApp()
   const earlier = diary(data.diet, offset(day, -1))
+  const intervals = new Map<string, TimeBlock>()
+  for (const b of data.life?.blocks ?? [])
+    if (b.kind === 'meal' && b.day === day && b.refId && !intervals.has(b.refId)) intervals.set(b.refId, b)
   function repeat(meal: Meal) {
     const copies = earlier.items
       .filter((i) => i.entry.meal === meal)
@@ -134,6 +140,12 @@ function Meals({ day, result }: { day: string; result: Result }) {
                 <span>
                   <strong>{food.name}</strong>
                   <small>{servingLabel(entry, food)}</small>
+                  {intervals.has(entry.id) && (
+                    <small>
+                      {clock(intervals.get(entry.id)!.start)} – {clock(intervals.get(entry.id)!.end)} ·
+                      entered
+                    </small>
+                  )}
                 </span>
                 <strong>{labelNut(nut, 'kcal')}</strong>
                 <ChevronRight size={15} />
@@ -214,7 +226,7 @@ export function FoodPage() {
             <FavouritesCard day={day} />
           </div>
           <div className="stack">
-            <WaterGoalCard day={day} />
+            <WaterGoalCard key={day} day={day} />
             <NutrientList result={result} profile={diet.profile} />
             <section className="card info-card">
               <CardTitle icon={BookOpen} tone="purple" title="About the numbers" />
@@ -250,15 +262,12 @@ const filters = [
   ['custom', 'Mine'],
 ] as const
 export function FoodSheet(props: FoodPanel) {
-  const {
-    data: { diet },
-    update,
-    close,
-    now,
-    today,
-    toast,
-  } = useApp()
+  const { data, update, close, now, today, toast } = useApp()
   const { entry } = props
+  const { diet } = data
+  const previousTime = mealInterval(data, entry)
+  const [start, changeStart] = useState(previousTime?.start ?? '')
+  const [end, changeEnd] = useState(previousTime?.end ?? '')
   const [day, setDay] = useState(entry?.day || props.day || today)
   const [meal, setMeal] = useState<Meal>(entry?.meal || props.meal || mealNow(now))
   const [query, setQuery] = useState(props.query || '')
@@ -571,20 +580,60 @@ export function FoodSheet(props: FoodPanel) {
       warn('Check the date, portion and journal capacity. Your existing entries are unchanged.')
       return
     }
+    const timed = !!(start || end)
+    if (timed && !allowedInterval(start, end)) {
+      warn('Enter both times, with the end later on the same day, or clear the interval.')
+      return
+    }
+    const next: TimeBlock | undefined = timed
+      ? { id: previousTime?.id ?? newId(), day, start, end, title: meal, kind: 'meal', refId: item.id }
+      : undefined
+    const windowChange = intervalChange(data, previousTime, next)
+    if ((timed || previousTime) && !windowChange) {
+      warn('The time block cannot be changed. Check your schedule before saving.')
+      return
+    }
     committed.current = true
-    update((d) => ({ ...d, diet: putMeal(d.diet, food, item, today, entry) }))
+    update((d) => {
+      const nextDiet = putMeal(d.diet, food, item, today, entry)
+      if (nextDiet === d.diet) return d
+      const revised = windowChange?.apply(d) ?? d
+      return windowChange && revised === d ? d : { ...revised, diet: nextDiet }
+    })
     close()
     toast(entry ? 'Food updated' : meal + ' logged', () =>
-      update((d) => ({ ...d, diet: undoMeal(d.diet, item, entry) })),
+      update((d) => {
+        const diet = undoMeal(d.diet, item, entry)
+        if (diet === d.diet) return d
+        const revised = windowChange?.undo(d) ?? d
+        return windowChange && revised === d ? d : { ...revised, diet }
+      }),
     )
   }
   const erase = () => {
     if (!entry || committed.current) return
-    committed.current = true
+    const windowChange = intervalChange(data, previousTime, undefined)
+    if (previousTime && !windowChange) {
+      warn('This time block is locked. The diary entry was kept.')
+      return
+    }
     const position = diet.entries.findIndex((e) => e.id === entry.id)
-    update((d) => ({ ...d, diet: { ...d.diet, entries: d.diet.entries.filter((e) => e.id !== entry.id) } }))
+    committed.current = true
+    update((d) => {
+      const diet = undoMeal(d.diet, entry)
+      if (diet === d.diet) return d
+      const revised = windowChange?.apply(d) ?? d
+      return windowChange && revised === d ? d : { ...revised, diet }
+    })
     close()
-    toast('Food removed', () => update((d) => ({ ...d, diet: restoreMeal(d.diet, entry, position) })))
+    toast('Food removed', () =>
+      update((d) => {
+        const diet = restoreMeal(d.diet, entry, position)
+        if (diet === d.diet) return d
+        const revised = windowChange?.undo(d) ?? d
+        return windowChange && revised === d ? d : { ...revised, diet }
+      }),
+    )
   }
   return (
     <Sheet key="detail" title={entry ? 'Edit food' : 'Log food'} onBack={() => choose(undefined)}>
@@ -635,6 +684,40 @@ export function FoodSheet(props: FoodPanel) {
             />
           </label>
         </div>
+        {data.life && (
+          <details className="db-education db-interval">
+            <summary>
+              {previousTime
+                ? 'Meal time · ' + clock(previousTime.start) + ' – ' + clock(previousTime.end)
+                : 'Meal time (optional)'}
+            </summary>
+            <div className="columns">
+              <label>
+                Started
+                <input type="time" value={start} onChange={(e) => changeStart(e.target.value)} />
+              </label>
+              <label>
+                Finished
+                <input type="time" value={end} onChange={(e) => changeEnd(e.target.value)} />
+              </label>
+            </div>
+            <p className="hint">
+              Both times are for the selected day. They save as a meal block linked to this entry.
+            </p>
+            {(start || end) && (
+              <Button
+                tone="text"
+                onClick={() => {
+                  changeStart('')
+                  changeEnd('')
+                  warn('')
+                }}
+              >
+                Clear times
+              </Button>
+            )}
+          </details>
+        )}
         <div className="columns portions">
           <label>
             {unit === -1 ? 'Grams' : 'Servings'}
