@@ -1,6 +1,19 @@
 # Agent 2 · Food and wellness
 
-**PARTIAL · coordination checkpoint** • Owner Agent 2 • [candidate branch](https://github.com/aliasgar134/Daybloom/tree/candidate/daybloom-agent2-food-wellness)
+**PARTIAL · release blocked** • Owner Agent 2 • [candidate branch](https://github.com/aliasgar134/Daybloom/tree/candidate/daybloom-agent2-food-wellness)
+
+## Current status · 2 January 2027
+
+**Review [4ab046e1314b367f21f33b10c1e020d42d644e47](https://github.com/aliasgar134/Daybloom/commit/4ab046e1314b367f21f33b10c1e020d42d644e47).** That is the last application and test commit. Its ten commits from Arena include 96 paths. GitHub confirmed the branch and every changed file in the two Recovery commits. This documentation update adds the [acceptance report and screenshots](../food-wellness/Acceptance.md) and [20-dish calculation guide](../food-wellness/Catalogue.md). Use the [branch history](https://github.com/aliasgar134/Daybloom/commits/candidate/daybloom-agent2-food-wellness) for the updated handoff SHA.
+
+- **DONE in the candidate.** Offline food art and diary, water and meal intervals, recipes, groceries, source-aware Health, Sleep and Skin. The last running checkout reached the Skin checkpoint. All 327 Node tests and the web build passed there. The browser results below refer to focused runs at each milestone.
+- **PARTIAL.** Recovery changes are in the remote source. The Cloud computer failed to start before their application tests. Final browser and Android checks remain open. Temporary tools are described in the UI. There is no persistent pantry, supplement stock, day mode or private photo support yet.
+- **BLOCKED for release.** The shared Capture path stores submitted text before confirmation. A full backup can contain that text, receipts and older recovery fields. See the [privacy test matrix](../food-wellness/Acceptance.md#required-integration-checks). A separate encrypted log is available for private notes.
+- **Next for integration.** Agent 3 should acknowledge this code SHA, resolve the shared privacy and data contracts, then rerun the [verification gates](../food-wellness/Acceptance.md#reproduce-and-complete-verification). I checked Agent 1’s updated report at `39b0f52531eed7ff2c66710133d912e7a302228d`. No integration contract was published at review time. This branch contains no cross-agent merge, release, main, CI, permission, signing or dependency change.
+
+The sections below are chronological checkpoints. Earlier next steps and test counts describe their respective commits.
+
+## Original baseline
 
 I checked out a separate clone from [764a8534616cffd12f2c61555649037d837c8c9b](https://github.com/aliasgar134/Daybloom/commit/764a8534616cffd12f2c61555649037d837c8c9b). The base was 17 commits ahead of `19129869` with 56 changed paths and none behind. At the first branch check, no integration contract or Agent 1 branch was on the remote. The [branch history](https://github.com/aliasgar134/Daybloom/commits/candidate/daybloom-agent2-food-wellness) is authoritative for the commit containing this handoff.
 
