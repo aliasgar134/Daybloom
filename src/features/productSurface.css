@@ -113,3 +113,29 @@ label.db-choice { cursor: pointer; font-weight: 550; }
   :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
     :is(.btn.primary, .button.primary, .habit-check.done) { background-color: var(--db-fill); color: white; }
 }
+
+/* A modal has its own scrollport. Reserve only its own header and footer. */
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) :is(button,input,textarea,summary,select) {
+  scroll-margin-block: 5rem;
+}
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) .form-footer > button {
+  scroll-margin-block: 0;
+  min-height: 44px;
+}
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) .form-footer {
+  background: var(--paper);
+  box-shadow: 0 12px 0 var(--paper);
+}
+.sheet.db-habit-sheet .form-footer,
+.sheet.habit-stats-sheet .form-footer { position: static; margin-block-end: 0; box-shadow: none; }
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) :is(.sheet-frame,.sheet-head) { background-color: var(--paper); }
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) .sheet-frame { container-type: inline-size; }
+.sheet:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) :is(.sheet-head, .form) { min-width: 0; }
+:is(.db-habit-sheet,.habit-stats-sheet,.db-task-sheet,.db-note-sheet) .form :is(.columns > *,fieldset,label) { min-width: 0; }
+@container (max-width: 23rem) {
+  .sheet:is(.db-habit-sheet,.db-task-sheet,.db-note-sheet) .form :is(.columns,.habit-log-options) {
+    grid-template-columns: minmax(0, 1fr);
+    flex-wrap: wrap;
+  }
+  .sheet:is(.db-habit-sheet,.db-task-sheet,.db-note-sheet) .form-footer { position: static; }
+}

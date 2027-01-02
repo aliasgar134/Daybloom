@@ -29,6 +29,7 @@ import {
   DropSelect,
 } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
+import { ProductToday } from './ProductReceipt.tsx'
 import { TaskDetails } from './ProductPlan.tsx'
 import { applyTaskEdits, conflictsWithSeries, planOrder, restoreRemoved, seriesEdits, undoAdded, validTaskDay, wouldCycle } from '../lib/productPlan.ts'
 import { toggleDone } from '../lib/taskEngine.ts'
@@ -185,7 +186,7 @@ export function TaskCard() {
   const shown =
     tasks.length > 5 ? [...tasks].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 5) : tasks
   return (
-    <section className="card task-card">
+    <section className="card task-card db-today">
       <CardTitle
         title="Today’s tasks"
         icon={CircleCheckBig}
@@ -200,6 +201,7 @@ export function TaskCard() {
           {done}/{tasks.length}
         </span>
       </CardTitle>
+      <ProductToday key={today} />
       {tasks.length ? (
         <div className="task-list">
           {shown.map((t, i) => (

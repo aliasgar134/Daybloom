@@ -1,0 +1,115 @@
+@import './productSurface.css';
+
+.db-today .card-title { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.db-today .title-inner { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.db-today .card-title .title-inner h2 { font-weight: 750; font-size: 1.18rem; line-height: 1.2; color: var(--ink); }
+.db-today .add-task { min-height: 44px; flex-shrink: 0; color: var(--db-text); background: var(--db-accent); }
+.db-today-tools { margin: .85rem 0; }
+.db-next {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  background: var(--db-accent);
+  color: var(--db-text);
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.db-next small { display: block; margin-bottom: .28rem; font-weight: 650; font-size: .9rem; line-height: 1.35; }
+.db-next strong { display: block; font: 720 1.1rem/1.37 var(--title); letter-spacing: -.025em; }
+.db-next svg { flex: none; transition: transform var(--db-motion); }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .db-next:hover svg { transform: translateX(3px); }
+}
+.db-today-menu, .db-add-grid { display: grid; gap: .4rem; margin: .65rem 0; grid-template-columns: repeat(auto-fit, minmax(min(9.1rem, 100%),1fr)); }
+.db-add-grid { grid-template-columns: repeat(auto-fit,minmax(min(7.6rem,100%),1fr)); }
+.db-today-menu button, .db-add-grid button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .5rem .35rem;
+  border: 1px solid var(--db-line);
+  border-radius: 14px;
+  color: var(--db-text);
+  background: var(--paper);
+  font-size: .94rem;
+  line-height: 1.35;
+  font-weight: 650;
+  transition: background-color var(--db-motion);
+}
+.db-today-menu button[aria-expanded=true] { background: var(--db-fill); color: #fff; border-color: var(--db-fill); }
+.db-today-menu button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.db-add-grid button { background: var(--db-soft); border-color: transparent; }
+.db-today-tools svg { flex-shrink: 0; }
+.db-screen-progress { display: flex; align-items: center; gap: 1rem; padding: .6rem .3rem; }
+.db-screen-progress h3 { font-family: var(--title); font-size: 1rem; line-height: 1.25; margin: 0 0 .3rem; }
+.db-screen-progress p, .db-screen-progress small { font-size: .92rem; line-height: 1.43; margin: 0; color: var(--db-quiet); }
+.db-screen-progress small { display: block; margin-top: .35rem; font-size: .84rem; }
+.db-screen-progress button { color: var(--green); font-weight: 650; min-height: 44px; }
+.db-dial { width: clamp(70px, 30%, 110px); }
+.db-dial-value { font: 750 26px var(--title); fill: var(--db-text); }
+.db-dial-unit { font-weight: 650; font-size: 11px; fill: var(--db-quiet); }
+.db-dial-face { fill: var(--db-soft); }
+.db-dial-leaf { fill: var(--green); }
+.db-dial [data-hour=zero] { fill: var(--green); }
+.db-dial [data-hour=used] { fill: #d38a24; }
+.db-dial [data-hour=unknown] { fill: var(--db-line); }
+.db-receipt {
+  position: relative;
+  background: var(--db-soft);
+  border-radius: 16px;
+  padding: 1rem;
+  color: var(--ink);
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.db-receipt-date {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 44px;
+  gap: .4rem;
+  align-items: center;
+  text-align: center;
+}
+.db-receipt-date button { min-height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--db-text); background: var(--db-field); }
+.db-receipt-date button:disabled { opacity: .45; }
+.db-receipt-date strong { display: block; font: 720 1.15rem var(--title); margin-bottom: .25rem; }
+.db-receipt-date input {
+  background: var(--db-field);
+  color: var(--ink);
+  border: 1px solid var(--db-line);
+  min-height: 44px;
+  font-size: 1rem;
+  text-align: center;
+  border-radius: 10px;
+  width: 100%;
+  min-width: 0;
+  padding: .4rem;
+}
+.db-receipt dl { padding: .8rem 0; margin: .85rem 0 .5rem; border-block: 1px dashed var(--db-line); }
+.db-receipt dl div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .2rem .8rem; padding: .32rem .1rem; }
+.db-receipt dt { font-size: .93rem; color: var(--db-quiet); }
+.db-receipt dd { font-weight: 700; font-variant-numeric: tabular-nums; margin: 0; }
+.db-receipt .db-choice { font-size: .92rem; }
+.db-receipt .db-screen-progress { padding-inline: 0; border-top: 1px dashed var(--db-line); margin-top: .5rem; }
+.db-receipt .db-dial-face { fill: var(--paper); }
+.db-hours { display: grid; grid-template-columns: repeat(24, minmax(0,1fr)); gap: 3px; align-items: end; margin-top: .6rem; }
+.db-hours i { display: block; border-radius: 6px; height: 5px; background: var(--db-line); }
+.db-hours i[data-hour=zero] { height: 26px; background: var(--green); }
+.db-hours i[data-hour=used] { height: 15px; background: #d38a24; }
+.db-hour-labels { display: flex; justify-content: space-between; gap: .15rem; font-size: .8rem; color: var(--db-quiet); margin-top: .35rem; }
+.db-receipt .db-fine { margin: .75rem 0 0; }
+@container (max-width: 18rem) {
+  .db-receipt-date { grid-template-columns: 1fr 1fr; }
+  .db-receipt-date label { grid-column: 1/-1; grid-row: 1; }
+  .db-receipt .db-screen-progress { flex-wrap: wrap; gap: .5rem; }
+  .db-hour-labels span:nth-child(even) { display: none; }
+}
+@media (prefers-color-scheme:dark) {
+  .card.db-today { color: var(--ink); background: var(--paper); border-color: var(--border); }
+  .db-today :is(.link-button,.task-count) { color: var(--green); }
+}

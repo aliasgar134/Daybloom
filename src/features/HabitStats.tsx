@@ -131,12 +131,12 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
   return (
     <Sheet title={`${habit.name} · progress`} className="habit-stats-sheet">
       <div className="form">
-        <div className="segmented" role="tablist" aria-label="Chart period">
+        <div className="segmented" role="group" aria-label="Chart period">
           {(['week', 'month', 'year'] as const).map((r) => (
             <button
               key={r}
-              role="tab"
-              aria-selected={range === r}
+              type="button"
+              aria-pressed={range === r}
               className={range === r ? 'on' : ''}
               onClick={() => {
                 setRange(r)
@@ -166,8 +166,8 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
             Later →
           </button>
         </div>
-        <div className="quant-chart" role="group" aria-label={`${habit.name} by ${range}`}>
-          {buckets.map((b) => (
+        <div className="quant-chart" data-range={range} role="group" aria-label={`${habit.name} by ${range}`}>
+          {buckets.map((b, i) => (
             <div
               className="quant-bar"
               key={b.day}
@@ -189,8 +189,8 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
                   {b.day.slice(8)}
                 </span>
               )}
-              {range === 'month' && <span aria-hidden="true">{b.day.slice(8)}</span>}
-              {range === 'year' && <span aria-hidden="true">{formatDate(b.day, { month: 'short' }).slice(0, 3)}</span>}
+              {range === 'month' && <span aria-hidden="true">{i % 7 === 0 ? String(i + 1) : ''}</span>}
+              {range === 'year' && <span aria-hidden="true">{formatDate(b.day, { month: 'narrow' })}</span>}
             </div>
           ))}
         </div>

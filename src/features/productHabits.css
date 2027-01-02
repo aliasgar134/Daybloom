@@ -126,3 +126,42 @@
   .habits .habit-steps button, .db-habit-sheet .habit-steps button, .habits .day-marks span { color: var(--ink); background: var(--db-soft); }
   .habits .day-marks [data-state=done] span:last-of-type { background: var(--db-fill); color: white; }
 }
+
+.habits :is(.db-heat-select,.heatmap-card,.page-grid,.stack,.habit-graph) { min-width: 0; max-width: 100%; }
+.habits .year-heat-wrap { overflow-x: auto; grid-template-columns: max-content; max-width: 100%; padding: 5px 8px 10px; scroll-snap-type: x proximity; }
+.habits .year-heat-wrap :is(.year-heat,.heat-months) { --heat: 24px; overflow: visible; gap: 4px; }
+.habits .heat-cell { width: 24px; height: 24px; }
+.habits .heat-month { width: 24px; min-width: 24px; color: var(--db-quiet); }
+.habits .heat-col { display: grid; gap: 4px; }
+.habits .habit-card .habit-name strong { line-height: 1.35; }
+.habits .week-strip-day { padding-inline: 0; }
+.habits .week-strip-day .week-ring { width: min(100%, 32px); aspect-ratio: 1; height: auto; }
+.habits .week-strip { gap: 3px; }
+.habit-stats-sheet .quant-chart { height: 9.4rem; padding: 0 .4rem 2.65rem; gap: 3px; }
+.habit-stats-sheet .quant-bar { height: 100%; min-width: 0; display: flex; align-items: flex-end; background: transparent; }
+.habit-stats-sheet .quant-bar i { display: block; width: 100%; background: var(--violet); border-radius: 5px 5px 1px 1px; min-height: 2px; }
+.habit-stats-sheet .quant-bar i[data-empty=true] { background: var(--db-line); }
+.habit-stats-sheet .quant-bar i[data-future=true] { background: transparent; border-top: 1px dashed var(--db-line); }
+.habit-stats-sheet .quant-bar span {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + .35rem);
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  font-size: .85rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--db-quiet);
+}
+.habit-stats-sheet .stat-grid > div { min-width: 0; background: var(--db-lavender); color: var(--ink); }
+.habit-stats-sheet .stat-grid dt { color: var(--db-quiet); font-size: .9rem; opacity: 1; }
+.habit-stats-sheet .stat-grid dd { color: var(--ink); }
+.habit-stats-sheet .chart-nav { flex-wrap: wrap; gap: .4rem; }
+.habit-stats-sheet .chart-nav button { min-height: 44px; }
+.habit-stats-sheet .db-history label.db-choice { display: flex; align-items: center; gap: .65rem; flex-direction: row; }
+.habit-stats-sheet .db-history [data-day] { scroll-margin-block: .5rem; }
+@container (max-width: 22rem) {
+  .habit-stats-sheet .quant-chart[data-range=year] .quant-bar:nth-child(even) span { visibility: hidden; }
+  .habit-stats-sheet .stat-grid { grid-template-columns: 1fr; }
+}

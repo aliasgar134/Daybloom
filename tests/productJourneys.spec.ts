@@ -258,3 +258,127 @@ test('repeat a weekly review through Plan, edit future dates, remove unfinished 
   expect(new Set(stored.tasks.map(t => t.subtasks![0].id)).size).toBe(4)
   expect(stored.ledger.entries).toEqual([])
 })
+
+test('Today uses measured hours, offers opt-in totals and opens existing editors without writing', async ({ page }, info) => {
+  const data = fixture()
+  data.ledger.entries = [
+    { id: 'e', day, amount: 9005, kind: 'expense', category: 'Other', method: 'UPI', note: 'Exclude this note' },
+    { id: 'i', day, amount: 12400, kind: 'income', category: 'Pay', method: 'Cash', note: 'Never show here' },
+  ]
+  await loadApp(page, 'today', data)
+  await expect(page.locator('.db-next')).toContainText('Pick up the library book')
+  await expect(page.locator('.db-screen-progress')).toContainText('11 of 14')
+  await expect(page.locator('.db-receipt')).toHaveCount(0)
+  await button(page, 'Daily receipt').click()
+  const receipt = page.getByRole('region', { name: 'Daily receipt' })
+  await expect(receipt).toContainText('1 of 3 done')
+  await expect(receipt).toContainText('25m')
+  await expect(receipt).not.toContainText('₹')
+  await expect(receipt.locator('.db-hours i')).toHaveCount(24)
+  await expect(receipt.locator('.db-hours [data-hour=unknown]')).toHaveCount(10)
+  await receipt.getByRole('checkbox').check()
+  await expect(receipt).toContainText('₹90.05')
+  await expect(receipt).not.toContainText('Exclude this note')
+  await expect(receipt).not.toContainText('Pick up')
+  await receipt.evaluate(el => window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 235, behavior: 'instant' }))
+  await capture(page, info, 'receipt')
+  await button(page, 'Previous receipt').click()
+  await expect(receipt.getByRole('checkbox')).not.toBeChecked()
+  await expect(receipt).toContainText('No hourly device record')
+  await button(page, 'Quick add').click()
+  await page.locator('.db-add-grid').getByRole('button', { name: 'Task', exact: true }).click()
+  await expect(page.getByRole('dialog')).toContainText('Task name')
+  await button(page, 'Cancel').click()
+  await page.reload()
+  await expect(page.locator('.db-next')).toBeVisible()
+  await expect(page.locator('.db-receipt')).toHaveCount(0)
+  expect((await current(page)).ledger).toEqual(data.ledger)
+  expect((await current(page)).tasks).toEqual(data.tasks)
+})
+test('unknown hourly evidence stays unknown and never requests device access', async ({ page }) => {
+  const seed = fixture()
+  seed.usage[day].partial = true
+  await loadApp(page, 'today', seed)
+  await expect(page.locator('.db-dial')).toHaveCount(0)
+  await button(page, 'Daily receipt').click()
+  await expect(page.locator('.db-receipt')).toContainText('partial day')
+  await expect(page.locator('.db-hours')).toHaveCount(0)
+  expect((await current(page)).usage[day]).toEqual(seed.usage[day])
+})
+
+test.describe('installed product routes', () => {
+  test.use({ serviceWorkers: 'allow' })
+  test('existing v1 tasks, habit logs and notes remain editable offline after an upgrade', async ({ page, context }) => {
+    const seed = fixture()
+    await loadApp(page, 'plan', { ...seed, version: 1 } as unknown as Data)
+    await page.evaluate(async () => { await navigator.serviceWorker.ready })
+    await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+    await expect(button(page, 'Edit Pick up the library book')).toBeVisible()
+    await context.setOffline(true)
+    try {
+      await page.reload()
+      await page.getByLabel('Quick add task').fill('Check shelves #Study')
+      await button(page, 'Add').click()
+      await expect.poll(async () => (await current(page)).tasks.length).toBe(seed.tasks.length + 1)
+      await page.goto('/#habits')
+      await button(page, 'Choose a shirt').click()
+      await expect.poll(async () => (await current(page)).growth.habits[2].entries[day]?.steps).toEqual(['a'])
+      await page.reload()
+      await expect(button(page, 'Choose a shirt')).toHaveAttribute('aria-pressed', 'true')
+      await page.goto('/#knowledge')
+      await expect(page.locator('.knowledge-page')).toContainText('City walks')
+      const stored = await current(page)
+      expect(stored.version).toBe(2)
+      expect(stored.tasks.slice(0, seed.tasks.length)).toEqual(seed.tasks)
+      expect(stored.growth.habits.slice(0, 2)).toEqual(seed.growth.habits.slice(0, 2))
+      expect(stored.life?.notes).toEqual(seed.life?.notes)
+      expect(stored.usage).toEqual(seed.usage)
+    } finally {
+      await context.setOffline(false)
+    }
+  })
+})
+
+test('product surfaces reflow at compact widths and with large type, dark theme and reduced motion', async ({ page }, info) => {
+  test.setTimeout(120_000)
+  const mobile = info.project.name === 'android-size'
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await loadApp(page, 'today')
+  const issues: string[] = []
+  for (const [width, factor, dark] of (mobile ? [[320, 1, false], [360, 1.5, true], [430, 2, false]] :
+    [[390, 1, true], [1280, 2, true]]) as [number, number, boolean][]) {
+    await page.setViewportSize({ width, height: mobile ? 812 : 900 })
+    await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' })
+    await page.evaluate(scale => { document.documentElement.style.fontSize = (15 * scale) + 'px' }, factor)
+    for (const [route, selector] of [['today', '.db-today'], ['plan', '.planning-page'], ['habits', '.habits'],
+      ['calendar', '.calendar-page'], ['knowledge', '.knowledge-page']]) {
+      await page.goto('/#' + route)
+      const scope = page.locator(selector).first()
+      await expect(scope).toBeVisible()
+      await scope.evaluate(el => window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - 236, behavior: 'instant' }))
+      const layout = await scope.evaluate((root, width) => {
+        const outer = root.getBoundingClientRect()
+        const overflow = [...root.querySelectorAll<HTMLElement>('*')].filter(el => {
+          const rect = el.getBoundingClientRect()
+          if (!rect.width || (rect.right <= width + 1 && rect.left >= -1)) return false
+          for (let p = el.parentElement; p && p !== root; p = p.parentElement)
+            if (['scroll', 'auto', 'hidden', 'clip'].includes(getComputedStyle(p).overflowX)) return false
+          return true
+        })
+        return {
+          root: [Math.round(outer.left), Math.round(outer.right)],
+          outside: [...new Set(overflow.map(el => el.tagName + '.' + el.className))].slice(0, 6),
+          document: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+          size: getComputedStyle(document.documentElement).fontSize,
+        }
+      }, width)
+      const item = route + '-' + width + ' ' + JSON.stringify(layout)
+      console.log('LAYOUT', item)
+      if (layout.root[1] > width + 1 || layout.root[0] < -1 || layout.outside.length) issues.push(item)
+      if ((width === 320 || width === 390 || width === 430) && ['plan', 'habits', 'knowledge', 'calendar'].includes(route))
+        await capture(page, info, route + (dark ? '-dark' : factor > 1 ? '-large' : '-small'))
+    }
+  }
+  expect(issues).toEqual([])
+})
