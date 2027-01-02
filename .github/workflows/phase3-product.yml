@@ -39,12 +39,12 @@ jobs:
         run: ./node_modules/.bin/playwright install chromium
       - name: Mobile and desktop product journeys
         if: always() && steps.browser.outcome == 'success'
-        run: |
-          if test -f tests/productJourneys.spec.ts; then
-            npm run test:e2e -- tests/productJourneys.spec.ts
-          else
-            npm run test:e2e -- tests/journal.spec.ts -g 'yearly goal|avoid slips|repeat a weekly'
-          fi
+        env:
+          PRODUCT_SCREEN_REVIEW: '1'
+        run: npm run test:e2e -- tests/productJourneys.spec.ts
+      - name: Existing calendar, habit and recurring task regressions
+        if: always() && steps.browser.outcome == 'success'
+        run: npm run test:e2e -- tests/journal.spec.ts -g 'yearly goal|avoid slips|repeat a weekly' --output=legacy-results
       - name: Upload synthetic browser evidence
         if: always() && steps.browser.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -52,6 +52,6 @@ jobs:
           name: product-screens-${{ github.sha }}
           path: |
             test-results/**/*.png
-            product-evidence/*.png
+            legacy-results/**/*.png
           retention-days: 5
           if-no-files-found: warn
