@@ -2,18 +2,16 @@ import { useMemo, useRef, useState } from 'react'
 import { CalendarDays, Check, Flame, Sparkles } from 'lucide-react'
 import { Sheet } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { mark, putHabit, scheduleText, type Habit } from '../lib/growth.ts'
+import { mark, putHabit, runs, scheduleText, type Habit } from '../lib/growth.ts'
 import { offset } from '../lib/dates.ts'
 import { canGoBack, canGoForward, swipeStep, windowDays } from '../lib/weekWindow.ts'
 import {
-  avoidMonth,
   checkedSteps,
   costIn,
   consistency,
   hasSteps,
   oldestBack,
   quantBuckets,
-  quantProgress,
   quantTotals,
   rangeStats,
   setStep,
@@ -21,6 +19,8 @@ import {
   type QuantRange,
   type HabitX,
 } from '../lib/streak.ts'
+import { HabitHistory } from './ProductHabits.tsx'
+import { avoidBreakdown } from '../lib/productHabits.ts'
 import { formatDate } from '../lib/dates.ts'
 import { money } from '../lib/money.ts'
 
@@ -36,7 +36,10 @@ const monthEnd = (day: string) => {
 export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string }) {
   const { open } = useApp()
   const [span, setSpan] = useState<26 | 52>(26)
-  const weeks = useMemo(() => yearHeat(habit as HabitX, today, span), [habit, today, span])
+  const [roving, setRoving] = useState(today)
+  const weeks = useMemo(() => yearHeat(habit.archived ? { ...habit, archived: false } : habit, today, span), [habit, today, span])
+  const first = weeks[0][0].day
+  const focus = roving < first || roving > today ? today : roving
   const total = weeks.flat().filter((c) => c.level === 4).length
   return (
     <section className="card heatmap-card">
@@ -77,14 +80,32 @@ export function YearHeatmapCard({ habit, today }: { habit: Habit; today: string 
                 title={`${formatDate(cell.day)} · ${cell.status}`}
                 aria-label={`${formatDate(cell.day)} ${cell.status}`}
                 disabled={cell.future}
-                onClick={() => open({ kind: 'habitLog', habit, day: cell.day })}
+                aria-disabled={habit.archived || cell.status === 'off' || cell.status === 'pause' || undefined}
+                tabIndex={cell.day === focus ? 0 : -1}
+                data-date={cell.day}
+                onFocus={() => setRoving(cell.day)}
+                onKeyDown={event => {
+                  const moves: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }
+                  const delta = moves[event.key]
+                  if (!delta && event.key !== 'Home' && event.key !== 'End') return
+                  event.preventDefault()
+                  const next = event.key === 'Home' ? first : event.key === 'End' ? today : offset(cell.day, delta)
+                  const target = next < first ? first : next > today ? today : next
+                  event.currentTarget.closest('.year-heat')?.querySelector<HTMLButtonElement>(`[data-date="${target}"]`)?.focus()
+                }}
+                onClick={() => {
+                  if (!habit.archived && cell.status !== 'off' && cell.status !== 'pause') open({ kind: 'habitLog', habit, day: cell.day })
+                }}
               />
             ))}
           </div>
         ))}
       </div>
       </div>
-      <p className="hint small">Each column is a week, oldest on the left. Shade is done (darkest) to missed. Tap a day to open it.</p>
+      <button className="db-disclosure" type="button" onClick={() => open({ kind: 'habitStats', habit })}>
+        <CalendarDays size={17} aria-hidden="true" /> Review history
+      </button>
+      <p className="hint small">Use the arrow keys to move by day or week. Select a scheduled day to review it.</p>
     </section>
   )
 }
@@ -101,7 +122,7 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
   const totals = quantTotals(h, day)
   const streak = rangeStats(h, offset(day, -6), day)
   const oldest = oldestBack(h, day, range)
-  const month = avoidMonth(habit, day, day.slice(0, 7))
+  const month = avoidBreakdown(habit, day.slice(0, 7) + '-01', day)
   const isAvoid = habit.kind === 'avoid'
   // The period the chart shows, clipped to today: money only counts what was typed in.
   const periodStart = buckets[0]?.day ?? day
@@ -179,7 +200,7 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
             <dd>{consistency(h, day)}%</dd>
           </div>
           <div>
-            <dt>Done this week</dt>
+            <dt>Last 7 days</dt>
             <dd>
               {streak.done}/{streak.scheduled}
             </dd>
@@ -196,7 +217,7 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
             <dd>
               {habit.kind === 'count'
                 ? `${Math.round(totals.total * 10) / 10} ${habit.unit}`.trim()
-                : `${rangeStats(habit as HabitX, habit.start, day).done} days`}
+                : `${runs(habit, day).best} days`}
             </dd>
           </div>
           {habit.kind === 'count' && (
@@ -212,18 +233,11 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
               <Sparkles size={15} /> This month
             </h4>
             <p>
-              {month.clean} clean day{month.clean === 1 ? '' : 's'} · {month.slips} slip
-              {month.slips === 1 ? '' : 's'} between {formatDate(month.from, { month: 'short', day: 'numeric' })} and{' '}
-              {formatDate(month.to, { month: 'short', day: 'numeric' })}
+              {month.kept} kept · {month.slips} {month.slips === 1 ? 'slip' : 'slips'} · {month.open} unmarked
             </p>
           </section>
         )}
-        {habit.kind === 'count' && (
-          <p className="hint small">
-            {quantProgress(totals.best, habit.target).laps} full goal
-            {quantProgress(totals.best, habit.target).laps === 1 ? '' : 's'} in your best day.
-          </p>
-        )}
+        <HabitHistory habit={habit} today={day} />
         <p className="hint small">
           <Flame size={13} /> {scheduleText(habit)} · a rest day or a pause never breaks a run, and a day you have not
           reached yet is never counted as a miss.
@@ -250,7 +264,7 @@ export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: stri
   const earliest = habits.length ? habits.map((h) => h.start).sort()[0] : undefined
   const days = windowDays(day, back)
   const cells = days.map((d) => {
-    const due = habits.filter((h) => !['off', 'pause'].includes(mark(h, d)))
+    const due = habits.filter((h) => !['off', 'pause', 'rest'].includes(mark(h, d)))
     const done = due.filter((h) => mark(h, d) === 'done').length
     return { day: d, due: due.length, done, future: d > today }
   })
@@ -335,7 +349,7 @@ export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: stri
 // is a pressed-state button so it reads the same to a keyboard, a screen reader
 // and a thumb; the entry is written by the shared setStep helper.
 export function StepsPanel({ habit, day }: { habit: Habit; day: string }) {
-  const { update, toast, sample } = useApp()
+  const { update, toast, sample, now, today } = useApp()
   const h = habit as HabitX
   const steps = (h.steps ?? []).filter((s) => s && s.title)
   const checked = new Set(checkedSteps(h, day))
@@ -344,7 +358,7 @@ export function StepsPanel({ habit, day }: { habit: Habit; day: string }) {
     if (sample) return toast('Sample space is read-only.')
     update((d) => {
       const current = d.growth.habits.find((x) => x.id === h.id)
-      return !current ? d : { ...d, growth: putHabit(d.growth, setStep(current as HabitX, day, id, !checked.has(id))) }
+      return !current ? d : { ...d, growth: putHabit(d.growth, setStep(current, day, id, !checked.has(id), day === today ? now : null)) }
     })
   }
   return (

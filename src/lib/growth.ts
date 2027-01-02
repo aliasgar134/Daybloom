@@ -145,34 +145,58 @@ export function weekStartOf(day: string) {
   const d = dateOf(day)
   return offset(day, -((d.getDay() + 6) % 7))
 }
+// A rolling interval is measured in local calendar days. The journal replaces
+// a habit on edit, so a heatmap can share its sorted index without rescanning
+// every log for every cell. A rest or an empty check-in never moves the anchor.
+const anchors = new WeakMap<Habit, string[]>()
+function lastCompletedBefore(h: Habit, day: string) {
+  let dates = anchors.get(h)
+  if (!dates) {
+    dates = Object.keys(h.entries).filter((d) => d >= h.start && resultOf(h, d) === 'done').sort()
+    anchors.set(h, dates)
+  }
+  let lo = 0
+  let hi = dates.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (dates[mid] < day) lo = mid + 1
+    else hi = mid
+  }
+  return dates[lo - 1]
+}
 export function isScheduled(h: Habit, day: string) {
   if (h.archived || day < h.start) return false
   const s = h.schedule
   if (!s || s.unit === 'days') {
     if (!h.days.length) return false
     if (s && s.interval > 1) {
-      const diff = dayDiff(h.start, day)
-      return diff >= 0 && diff % s.interval === 0
+      if (s.fromLastDone) {
+        const last = lastCompletedBefore(h, day)
+        return !last || dayDiff(last, day) >= s.interval
+      }
+      return dayDiff(h.start, day) % s.interval === 0
     }
     return h.days.includes(dateOf(day).getDay())
   }
   if (s.unit === 'weeks') {
     if (!h.days.includes(dateOf(day).getDay())) return false
-    if (!s.interval || s.interval <= 1) return true
+    if (s.interval <= 1) return true
     const weeks = Math.floor(dayDiff(weekStartOf(h.start), weekStartOf(day)) / 7)
-    return weeks >= 0 && weeks % s.interval === 0
+    return weeks % s.interval === 0
   }
-  // monthly: a fixed day of the month, or the weekday of the anchor date
-  // when no month day was chosen (matching Streak's monthly habit).
-  const target = s.monthDay
-  if (target) return dateOf(day).getDate() === target
-  return dateOf(day).getDay() === dateOf(h.start).getDay()
+  // Keep the original day across short months (Jan 31 → Feb 28 → Mar 31).
+  const start = dateOf(h.start)
+  const date = dateOf(day)
+  const months = (date.getFullYear() - start.getFullYear()) * 12 + date.getMonth() - start.getMonth()
+  if (months % s.interval) return false
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+  return date.getDate() === Math.min(last, s.monthDay ?? start.getDate())
 }
 export function scheduleText(h: Habit) {
   const s = h.schedule
   if (!s || (s.unit === 'days' && (!s.interval || s.interval <= 1)))
     return h.days.length === 7 ? 'Every day' : h.days.map((d) => weekdays[d]).join(' ')
-  if (s.unit === 'days') return `Every ${s.interval} days`
+  if (s.unit === 'days') return s.fromLastDone ? `${s.interval} days after completion` : `Every ${s.interval} days`
   if (s.unit === 'weeks') return `Every ${s.interval} week${s.interval > 1 ? 's' : ''} on ${h.days.map((d) => weekdays[d]).join(' ')}`
   return `Day ${s.monthDay ?? h.start.slice(8)} of every ${s.interval > 1 ? s.interval + ' months' : 'month'}`
 }
@@ -186,17 +210,16 @@ export function habitStats(h: Habit, today: string) {
   let logged = 0
   for (let d = first; d <= today; d = offset(d, 1)) {
     const m = mark(h, d)
-    if (m === 'done') {
-      done++
+    if (m === 'rest') rested++
+    if (m === 'off' || m === 'pause' || m === 'rest') continue
+    scheduled++
+    if (m === 'done') done++
+    else if (m === 'miss' || d < today) missed++
+    const value = h.entries[d]?.value
+    if (value != null) {
+      total += value
       logged++
-    } else if (m === 'miss') missed++
-    else if (m === 'part') logged++
-    else if (m === 'rest') rested++
-    else if (m === 'open' && d !== today) missed++
-    if (['done', 'miss', 'part', 'rest', 'open'].includes(m)) scheduled++
-  }
-  for (const v of Object.values(h.entries)) {
-    total += v.value ?? 0
+    }
   }
   const { current, best } = runs(h, today)
   return {
@@ -212,42 +235,50 @@ export function habitStats(h: Habit, today: string) {
     average: logged ? total / logged : 0,
   }
 }
-export function mark(h: Habit, day: string) {
-  if (!isScheduled(h, day)) return 'off'
-  const l = h.entries[day]
-  if (l?.rest) return 'rest'
-  if (l?.value != null) return l.value >= h.target ? 'done' : l.value === 0 ? 'miss' : 'part'
+function resultOf(h: Habit, day: string) {
+  const log = h.entries[day]
+  if (log?.rest) return 'rest'
+  if (log?.value != null) {
+    const target = h.kind === 'count' ? goalOn(h, day).target : 1
+    if (h.kind === 'count' && h.atMost) return log.value <= target ? 'done' : 'miss'
+    return log.value >= target ? 'done' : log.value === 0 ? 'miss' : 'part'
+  }
+  // Build entries can hold only integer values 0 or 1. Partial completion
+  // lives in the existing step IDs, never in an invalid fractional value.
+  if (h.kind === 'build' && log?.steps?.length) return 'part'
   if (h.pauses.some((p) => p.start <= day && (!p.end || day <= p.end))) return 'pause'
   return 'open'
 }
+export function mark(h: Habit, day: string) {
+  return isScheduled(h, day) ? resultOf(h, day) : 'off'
+}
 export function logHabit(h: Habit, day: string, log: HabitLog) {
   const entries = { ...h.entries }
-  if (!log.rest && !log.note && log.value == null && log.cost == null) delete entries[day]
+  if (!log.rest && !log.note && log.value == null && log.cost == null && !log.steps?.length) delete entries[day]
   else entries[day] = log
   return { ...h, entries }
 }
-export function setGoal(h: Habit, day: string, target: number, unit?: string): Habit {
-  if (target < 1 || target === h.target) return h
-  const before = goalOn(h, day)
-  // Keep the previous goal anchored so older days still resolve to it.
-  const history = [...(h.goalHistory ?? []).filter((g) => g.from !== day), { from: day, target, unit: unit ?? h.unit }]
-  return {
-    ...h,
-    target,
-    unit: unit ?? h.unit,
-    goalHistory: [{ from: h.start, target: before.target, unit: before.unit }, ...history].slice(-2000),
-  }
+export function setGoal(h: Habit, day: string, target: number, unit = h.unit): Habit {
+  if (h.kind !== 'count' || !Number.isInteger(target) || target < 1 || target > 1_000_000 || !unit.trim() || unit.length > 20) return h
+  const from = day < h.start ? h.start : day
+  const earlier = goalOn(h, from)
+  if (earlier.target === target && earlier.unit === unit) return h
+  const goals = new Map<string, HabitGoal>()
+  goals.set(h.start, { from: h.start, target: h.target, unit: h.unit })
+  for (const goal of h.goalHistory ?? []) goals.set(goal.from, { ...goal, unit: goal.unit ?? h.unit })
+  goals.set(from, { from, target, unit })
+  // Preserve the journal if the existing history has reached its storage bound.
+  if (goals.size > 2000) return h
+  const goalHistory = [...goals.values()].sort((a, b) => a.from.localeCompare(b.from))
+  const latest = goalHistory[goalHistory.length - 1]
+  return { ...h, target: latest.target, unit: latest.unit ?? unit, goalHistory }
 }
 export function goalOn(h: Habit, day: string) {
-  // The habit's own target is the goal at its start date, so a target changed
-  // on a later day never rewrites the goal of an earlier day.
-  const history = [
-    { from: h.start, target: h.target, unit: h.unit },
-    ...(h.goalHistory ?? []).map((g) => ({ unit: h.unit, ...g })),
-  ]
-    .filter((g) => g.from <= day)
-    .sort((a, b) => (a.from < b.from ? -1 : 1))
-  return history.length ? history[history.length - 1] : { from: h.start, target: h.target, unit: h.unit }
+  let best: HabitGoal | undefined
+  for (const g of h.goalHistory ?? []) {
+    if (g.from <= day && (!best || g.from >= best.from)) best = g
+  }
+  return { from: best?.from ?? h.start, target: best?.target ?? h.target, unit: best?.unit ?? h.unit }
 }
 export function archiveHabit(h: Habit, archived = true): Habit {
   return { ...h, archived }

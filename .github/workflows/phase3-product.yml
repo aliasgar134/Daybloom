@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - candidate/daybloom-phase3-product
+    paths-ignore:
+      - 'docs/**'
 permissions:
   contents: read
 concurrency:

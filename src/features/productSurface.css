@@ -1,0 +1,115 @@
+/* Daybloom's existing type and colour tokens, scoped to the product surfaces. */
+:is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet) {
+  --db-text: #224533;
+  --db-fill: #225941;
+  --db-accent: #e5f2df;
+  --db-soft: #f2f6ef;
+  --db-field: #fff;
+  --db-quiet: #506558;
+  --db-line: #d5e1d6;
+  --db-focus: #6b42ab;
+  --db-gold: #895214;
+  --db-gold-bg: #fff1d6;
+  --db-lavender: #eee7fa;
+  --db-plum: #5f3b94;
+  --db-alert: #a33335;
+  --db-motion: 160ms cubic-bezier(.2,.7,.3,1);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+:is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
+  :is(input, select, button, textarea, a, summary) {
+  scroll-margin-block: 16rem 8rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+:is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
+  :is(input, select, button, textarea, a, summary):focus-visible {
+  outline: 3px solid var(--db-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+:is(.db-disclosure, .db-commit, .db-choice) {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 44px;
+  font-weight: 650;
+  font-size: .97rem;
+  line-height: 1.45;
+  text-align: start;
+}
+:is(.db-disclosure, .db-commit) {
+  justify-content: center;
+  border-radius: 14px;
+  width: 100%;
+  padding: .7rem .9rem;
+  background: var(--db-accent);
+  color: var(--db-text);
+  transition: background var(--db-motion), transform var(--db-motion);
+}
+.db-commit { background: var(--db-fill); color: #fff; }
+.db-commit:disabled { background: var(--db-soft); color: var(--db-quiet); cursor: default; }
+:is(.db-disclosure, .db-commit, .db-choice) > svg { flex: none; }
+:is(.db-disclosure, .db-commit):active:not(:disabled) { transform: scale(.985); }
+label.db-choice { cursor: pointer; font-weight: 550; }
+.db-choice input[type=checkbox] { width: 21px; height: 21px; margin: 0; flex: none; accent-color: var(--db-fill); }
+.db-fine, .db-choice small { color: var(--db-quiet); font-size: .9rem; line-height: 1.55; }
+.db-choice small { margin-inline-start: auto; flex-shrink: 0; }
+.db-disclosure[aria-expanded=true] svg:last-child, details.db-petals[open] > summary > svg:last-child { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet) {
+    --db-motion: 0s;
+  }
+  :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet) * {
+    transition-duration: 0s !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+  :is(.db-disclosure, .db-commit):active:not(:disabled) { transform: none; }
+}
+@media (prefers-color-scheme: dark) {
+  :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet) {
+    color-scheme: dark;
+    --ink: #ecf7ed;
+    --deep: #e0f4e4;
+    --paper: #192b22;
+    --body: #cfdfd5;
+    --muted: #b7cbbc;
+    --green: #b5e7bd;
+    --border: #41584b;
+    --soft-border: #334b3e;
+    --canvas: #122119;
+    --mint: #284938;
+    --violet: #d6c5ff;
+    --lilac: #392f4f;
+    --danger: #ffb5ad;
+    --db-fill: #276342;
+    --db-text: #dff4e1;
+    --db-accent: #274736;
+    --db-soft: #21382c;
+    --db-field: #16281f;
+    --db-quiet: #bdd2c2;
+    --db-line: #436051;
+    --db-focus: #dbbdff;
+    --db-gold: #ffdf9b;
+    --db-gold-bg: #47371e;
+    --db-lavender: #362d4e;
+    --db-plum: #ddcaff;
+    --db-alert: #ffb5ad;
+    color: var(--ink);
+    background-color: var(--canvas);
+  }
+  :is(.habits, .planning-page, .calendar-page, .knowledge-page).page {
+    border-radius: var(--round);
+    padding: clamp(10px, 2vw, 24px);
+  }
+  :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
+    :is(input:not([type=checkbox],[type=radio]), select, textarea) {
+    color: var(--ink);
+    background-color: var(--db-field);
+    border-color: var(--db-line);
+  }
+  :is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
+    :is(.btn.primary, .button.primary, .habit-check.done) { background-color: var(--db-fill); color: white; }
+}

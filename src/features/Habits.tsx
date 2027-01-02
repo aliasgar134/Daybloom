@@ -23,7 +23,6 @@ import {
   CardTitle,
   DateSwitch,
   DeleteControl,
-  Empty,
   IconButton,
   LinkButton,
   Progress,
@@ -35,7 +34,6 @@ import {
   dailyHabits,
   everyDay,
   isScheduled,
-  logHabit,
   mark,
   paused,
   putHabit,
@@ -51,7 +49,7 @@ import {
 } from '../lib/growth.ts'
 import { useApp, type Panel } from '../lib/context.tsx'
 import { StepsPanel, WeekStrip, YearHeatmapCard } from './HabitStats.tsx'
-import { addProgress, checkedSteps, consistency, hasSteps, setStep, stepsNeeded, toggleToday, type HabitX } from '../lib/streak.ts'
+import { checkedSteps, consistency, hasSteps, stepsNeeded, toggleToday, type HabitX } from '../lib/streak.ts'
 import { habitsFromCsv, habitsFromJson, type HabitImportResult } from '../lib/habitCsv.ts'
 import { newId } from '../lib/model.ts'
 import { coverDataUrl } from '../lib/habitCover.ts'
@@ -59,17 +57,22 @@ import { ArtCover, HabitCoverBanner, habitArt, habitIcons } from './HabitArt.tsx
 import { habitIconNames, type HabitCover } from '../lib/growth.ts'
 import { createPress, type PressOutcome } from '../lib/gesture.ts'
 import { dateOf, formatDate, labelDay, lastDays } from '../lib/dates.ts'
+import { applyHabitEdits, habitEdit } from '../lib/productHabits.ts'
+import { HabitBreak, HabitPetals } from './ProductHabits.tsx'
 
 function useHabits() {
-  const { update } = useApp()
+  const { update, toast, sample } = useApp()
   function save(h: Habit) {
     update((d) => ({ ...d, growth: putHabit(d.growth, h) }))
   }
-  function change(h: Habit, day: string, log: HabitLog) {
-    update((d) => {
-      const current = d.growth.habits.find((item) => item.id === h.id)
-      return !current ? d : { ...d, growth: putHabit(d.growth, logHabit(current, day, log)) }
-    })
+  function change(h: Habit, day: string, log: HabitLog, message: string) {
+    if (sample) return toast('Sample space is read-only.')
+    const edit = habitEdit(h, day, log)
+    const apply = (undo: boolean) => update(d => ({
+      ...d, growth: { ...d.growth, habits: applyHabitEdits(d.growth.habits, [edit], undo) },
+    }))
+    apply(false)
+    toast(message, () => apply(true))
   }
   return { save, change }
 }
@@ -133,11 +136,12 @@ function usePress(onTap: () => void, onLong: () => void) {
 }
 
 function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
-  const { open, today, toast, update, sample } = useApp()
+  const { open, today, toast, sample, now } = useApp()
   const { save, change } = useHabits()
   const streak = useMemo(() => runs(h, today), [h, today])
   const log = h.entries[day]
   const value = log?.value || 0
+  const { target, unit } = goalOn(h, day)
   const status = mark(h, day)
   const achieved = status === 'done'
   const active = status !== 'off' && status !== 'pause' && status !== 'rest'
@@ -163,38 +167,24 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
     }
   }
   function set(value?: number) {
-    change(h, day, { ...log, value, rest: false })
-    if (value != null && value >= h.target && !achieved)
-      toast('Habit completed', () => change(h, day, log || {}))
+    const at = value == null ? undefined : log?.at ?? (day === today ? now.toTimeString().slice(0, 5) : undefined)
+    const completed = value != null && (h.atMost ? value <= target : value >= target)
+    const message = value == null ? 'Check-in cleared' : completed && !achieved ? 'Habit completed' : 'Check-in saved'
+    change(h, day, { ...log, value, rest: undefined, at }, message)
   }
-  // Streak's CompletionOps.toggle: one tap completes, clears, logs a slip for an
-  // avoid habit, or fills a quantitative goal, and a checklist habit checks
-  // every step at once.
   function quickToggle() {
     if (sample) return toast('Sample space is read-only.')
-    if (!achieved) setPop(true)
-    const before = h
-    update((d) => {
-      const current = d.growth.habits.find((x) => x.id === h.id)
-      return !current ? d : { ...d, growth: putHabit(d.growth, toggleToday(current as HabitX, day)) }
-    })
-    // Every tick can be taken back from the toast, including a logged slip.
-    toast(
-      achieved ? 'Cleared for today' : h.kind === 'avoid' ? 'Slip logged' : 'Habit completed',
-      () => update((d) => ({ ...d, growth: putHabit(d.growth, before as HabitX) })),
-    )
+    if (!achieved && h.kind !== 'avoid') setPop(true)
+    const next = toggleToday(h, day, day === today ? now : null)
+    const value = next.entries[day]?.value
+    change(h, day, next.entries[day] ?? {},
+      value == null ? 'Check-in cleared' : value === 0 ? 'Slip logged' : 'Habit completed')
   }
-  // A quantitative tap: advance by one, or by the remaining amount when a goal
-  // is close, so a tap is meaningful for small and large goals alike.
   function quickAdvance() {
     if (sample) return toast('Sample space is read-only.')
-    const remaining = Math.max(0, h.target - value)
-    const step = remaining === 0 ? 0 : remaining <= 3 ? 1 : Math.max(1, Math.round(h.target / 8))
-    if (remaining === 0) return set(undefined)
-    update((d) => {
-      const current = d.growth.habits.find((x) => x.id === h.id)
-      return !current ? d : { ...d, growth: putHabit(d.growth, addProgress(current as HabitX, day, step)) }
-    })
+    // A tap must never discard an above-goal quantity or invent a capped count.
+    if (h.atMost || value >= target) return detail()
+    set(Math.min(target, value + Math.max(1, Math.round(target / 8))))
   }
   const prompt =
     status === 'pause'
@@ -206,7 +196,7 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
           : status === 'off'
             ? 'Off today'
             : h.kind === 'count'
-              ? value + ' / ' + (h.atMost ? 'at most ' : '') + h.target + ' ' + h.unit
+              ? (log?.value ?? (h.atMost ? '—' : 0)) + ' / ' + (h.atMost ? 'at most ' : '') + target + ' ' + unit
               : h.kind === 'avoid'
                 ? achieved
                   ? 'Kept my goal'
@@ -243,19 +233,19 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
             <IconButton
               label={'Subtract one from ' + h.name}
               disabled={value <= 0}
-              onClick={() => set(value === 1 ? undefined : value - 1)}
+              onClick={() => set(value === 1 && !h.atMost ? undefined : value - 1)}
             >
               <Minus size={16} />
             </IconButton>
             <button
               className={'progress-ring' + (achieved ? ' done' : '') + (ringPress.pressing ? ' pressing' : '')}
-              style={{ ['--ring' as string]: Math.round(Math.min(1, value / Math.max(1, h.target)) * 360) }}
-              aria-label={`${h.name}: ${value} of ${h.target} ${h.unit}`}
+              style={{ ['--ring' as string]: Math.round(Math.min(1, value / Math.max(1, target)) * 360) }}
+              aria-label={`${h.name}: ${log?.value ?? "unmarked"} of ${h.atMost ? "at most " : ""}${target} ${unit}`}
               aria-keyshortcuts="Shift+Enter"
               onKeyDown={shiftEnter}
               {...ringPress.pressProps}
             >
-              <span>{value}</span>
+              <span>{h.atMost && log?.value == null ? '—' : value}</span>
             </button>
             <IconButton
               label={'Add one to ' + h.name}
@@ -270,10 +260,10 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
           <button
             className={'habit-check ' + (achieved ? 'done' : '') + (h.kind === 'avoid' ? ' avoid' : '') + (pop ? ' pop' : '') + (checkPress.pressing ? ' pressing' : '')}
             onAnimationEnd={() => setPop(false)}
-            aria-label={h.kind === 'avoid' ? (achieved ? 'Slip logged, tap to clear ' : 'Log a slip for ') + h.name : 'Complete ' + h.name}
+            aria-label={h.kind === 'avoid' ? (status === 'miss' ? 'Clear slip for ' : 'Log a slip for ') + h.name : 'Complete ' + h.name}
             aria-keyshortcuts="Shift+Enter"
             role="checkbox"
-            aria-checked={achieved}
+            aria-checked={h.kind === 'avoid' ? status === 'miss' : achieved}
             onKeyDown={shiftEnter}
             {...checkPress.pressProps}
           >
@@ -284,7 +274,7 @@ function HabitCard({ habit: h, day }: { habit: Habit; day: string }) {
           <Pencil size={16} />
         </IconButton>
       </div>
-      {h.kind === 'count' && active && <Progress value={value} total={h.target} tone="purple" />}
+      {h.kind === 'count' && active && <Progress value={value} total={target} tone="purple" />}
       {hasSteps(h as HabitX) && active && (
         <>
           <div className="spread habit-consistency">
@@ -492,6 +482,8 @@ export function HabitsPage() {
   const { done, count } = dailyHabits(g, day)
   const [visible, setVisible] = useState(false)
   const [cat, setCat] = useState('')
+  const [heatId, setHeatId] = useState('')
+  const heat = g.habits.find(h => h.id === heatId) ?? g.habits.find(h => !h.archived) ?? g.habits[0]
   const cats = Array.from(new Set(g.habits.map((h) => h.category).filter((c): c is string => !!c))).sort()
   const inCat = (h: Habit) => !cat || h.category === cat
   // Pinned habits lead, then active before paused/unscheduled, matching the
@@ -530,7 +522,6 @@ export function HabitsPage() {
         {day !== today && <LinkButton onClick={() => setDay('')}>Back to today</LinkButton>}
         <LinkButton onClick={() => navigate('year')}>{today.slice(0, 4)} plan</LinkButton>
       </div>
-      <HabitImportCard />
       {cats.length > 1 && (
         <div className="chip-row" role="group" aria-label="Filter by category">
           <button type="button" className={!cat ? 'on' : undefined} aria-pressed={!cat} onClick={() => setCat('')}>
@@ -560,6 +551,7 @@ export function HabitsPage() {
               <BadgeCheck size={24} />
             </div>
             <Progress value={done} total={count} />
+            {g.habits.length > 0 && <HabitPetals habits={g.habits} day={day} />}
             <p>
               {count && count === done
                 ? 'All scheduled habits done. Enjoy the rest of your day.'
@@ -570,6 +562,7 @@ export function HabitsPage() {
                     : 'No habits due on this day.'}
             </p>
           </div>
+          {alive.length > 0 && <HabitBreak key={day + cat} day={day} habits={alive} />}
           {alive.length === 0 && archivedList.length === 0 && (
             <div className="card empty-state habit-empty">
               <h2>No habits yet</h2>
@@ -579,7 +572,7 @@ export function HabitsPage() {
               </p>
               <Button onClick={() => open({ kind: 'habit' })}>
                 <Plus size={17} />
-                New habit
+                Create your first habit
               </Button>
             </div>
           )}
@@ -598,22 +591,19 @@ export function HabitsPage() {
               {listChildren(archivedList)}
             </section>
           )}
-          {!g.habits.length && (
-            <section className="card">
-              <Empty
-                icon={Sprout}
-                title="Start small"
-                body="Build a routine, set a boundary or count a little progress every day."
-              >
-                <Button tone="soft" onClick={() => open({ kind: 'habit' })}>
-                  Add my first habit
-                </Button>
-              </Empty>
-            </section>
-          )}
         </div>
         <div className="stack">
-          {g.habits.length > 0 && <YearHeatmapCard habit={g.habits[0]} today={today} />}
+          {heat && (
+            <div className="db-heat-select">
+              <label>Habit to review
+                <select value={heat.id} onChange={e => setHeatId(e.target.value)}>
+                  {g.habits.map(h => <option key={h.id} value={h.id}>{h.name}{h.archived ? ' (archived)' : ''}</option>)}
+                </select>
+              </label>
+              <YearHeatmapCard key={heat.id} habit={heat} today={today} />
+            </div>
+          )}
+          <HabitImportCard />
           <section className="card info-card">
             <CardTitle title="Your year" tone="purple" icon={TreeDeciduous} />
             <p className="subtle">
@@ -678,6 +668,7 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
   const [error, err] = useState('')
   const [unit_, setUnitMode] = useState<'days' | 'weeks' | 'months'>(base?.schedule?.unit || 'days')
   const [interval, setInterval] = useState(String(base?.schedule?.interval || 1))
+  const [rolling, setRolling] = useState(!!base?.schedule?.fromLastDone)
   const [monthDay, setMonthDay] = useState(String(base?.schedule?.monthDay || Number((base?.start || today).slice(8)) || 1))
   const [reminder, setReminder] = useState(base?.reminder?.time || '')
   const [snooze, setSnooze] = useState<'5' | '10' | '15'>(String(base?.reminder?.snooze || '10') as '5' | '10' | '15')
@@ -706,7 +697,12 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
   const intervalOk = Number.isInteger(Number(interval)) && +interval >= 1 && +interval <= 900
   function submit() {
     if (!intervalOk) return err('Choose an interval from 1 to 900.')
-    if ((!days.length && unit_ !== 'months') || !name.trim() || !start || (kind === 'count' && !unit.trim()))
+    if (unit_ === 'months' && (!Number.isInteger(+monthDay) || +monthDay < 1 || +monthDay > 31))
+      return err('Choose a day from 1 to 31.')
+    if (kind === 'count' && (!Number.isInteger(+target) || +target < 1 || +target > 1_000_000))
+      return err('Use a whole number from 1 to 1,000,000 for your target.')
+    if (kind === 'build' && steps.some(s => !s.title.trim())) return err('Give every step a name or remove the empty step.')
+    if ((!days.length && unit_ !== 'months' && !(unit_ === 'days' && +interval > 1)) || !name.trim() || !start || (kind === 'count' && !unit.trim()))
       return err('Enter a name, choose your days and check your target.')
     const step = Math.max(1, Math.min(900, Math.round(Number(interval) || 1)))
     const schedule =
@@ -715,6 +711,7 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
         : {
             unit: unit_,
             interval: step,
+            fromLastDone: unit_ === 'days' && rolling ? true : undefined,
             monthDay: unit_ === 'months' ? Math.max(1, Math.min(31, Math.round(Number(monthDay) || 1))) : undefined,
           }
     const next: Habit = {
@@ -724,7 +721,7 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
       reason: reason.trim(),
       target: kind === 'count' ? Number(target) : 1,
       unit: kind === 'count' ? unit.trim() : '',
-      days: unit_ === 'months' && !days.length ? everyDay : days,
+      days: days.length ? days : everyDay,
       id: habit?.id || newId(),
       pauses: habit?.pauses || [],
       entries: habit?.entries || {},
@@ -733,14 +730,19 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
       archived,
       category: category.trim() || undefined,
       atMost: kind === 'count' ? atMost : undefined,
-      steps: steps.length ? steps : undefined,
-      stepsNeeded: steps.length ? Math.max(1, Math.min(steps.length, Math.round(Number(need) || 1))) : undefined,
+      steps: kind === 'build' ? (steps.length ? steps.map(s => ({ ...s, title: s.title.trim() })) : undefined) : habit?.steps,
+      stepsNeeded: kind !== 'build' ? habit?.stepsNeeded : steps.length ? Math.max(1, Math.min(steps.length, Math.round(Number(need) || 1))) : undefined,
       color: color || undefined,
       icon: icon || undefined,
       cover,
       pinned: habit?.pinned,
       goalHistory: habit?.goalHistory,
       photo: habit?.photo,
+    }
+    if (habit && kind === 'count' && habit.kind === 'count' && (habit.target !== next.target || habit.unit !== next.unit)) {
+      const changed = setGoal(habit, today, next.target, next.unit)
+      if (changed === habit) return err('Goal history is full. Keep the current target or review the habit.')
+      next.goalHistory = changed.goalHistory
     }
     save(next)
     close()
@@ -752,7 +754,7 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
     toast('Habit deleted', () => save(h))
   }
   return (
-    <Sheet title={habit ? 'Edit habit' : 'New habit'}>
+    <Sheet className="db-habit-sheet" title={habit ? 'Edit habit' : 'New habit'}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -837,7 +839,7 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
           value={unit_}
           onChange={(v) => setUnitMode(v as 'days' | 'weeks' | 'months')}
         />
-        {unit_ !== 'months' && (
+        {unit_ !== 'months' && !(unit_ === 'days' && +interval > 1) && (
           <fieldset>
             <legend>Repeat on</legend>
             <div className="weekday-options">
@@ -895,23 +897,29 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
             </label>
           )}
         </div>
+        {unit_ === 'days' && +interval > 1 && (
+          <label className="notify-line">
+            <input type="checkbox" checked={rolling} onChange={e => setRolling(e.target.checked)} />
+            Count from the last completion
+          </label>
+        )}
         <p className="hint small">
           {unit_ === 'days' && +interval > 1
-            ? `Scheduled every ${interval} day${+interval > 1 ? 's' : ''} from the start date.`
+            ? rolling ? `Due on the start date and ${interval} days after each completion. Stays due until completed.` : `Every ${interval} days from the start date.`
             : unit_ === 'weeks'
               ? `Scheduled on the chosen days once every ${interval} week${+interval > 1 ? 's' : ''}.`
               : unit_ === 'months'
-                ? `Scheduled on day ${monthDay} of every month.`
+                ? `Day ${monthDay} of every ${+interval === 1 ? 'month' : interval + ' months'}. Shorter months use the last day.`
                 : days.length === 7
                   ? 'Every day.'
                   : 'Chosen weekdays only.'}
         </p>
         {locked && (
           <p className="hint">
-            Changes to the schedule or target recalculate past streaks. Your check-ins are kept.
+            New targets start today. Changing the schedule or limit type recalculates past streaks and keeps your check-ins.
           </p>
         )}
-        <fieldset className="step-editor">
+        {kind === 'build' && <fieldset className="step-editor">
           <legend>
             Checklist <small className="hint">(optional — a habit made of smaller steps)</small>
           </legend>
@@ -929,7 +937,10 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
                   />
                   <IconButton
                     label={'Remove step ' + (i + 1)}
-                    onClick={() => setSteps(steps.filter((x) => x.id !== st.id))}
+                    onClick={() => {
+                      setSteps(steps.filter((x) => x.id !== st.id))
+                      setNeed(String(Math.max(1, Math.min(+need, steps.length - 1))))
+                    }}
                   >
                     <Minus size={15} />
                   </IconButton>
@@ -950,9 +961,10 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
               onClick={() => {
                 const title = stepDraft.trim()
                 if (!title) return
+                if (steps.length >= 40) return err('A checklist can have up to 40 steps.')
                 setSteps([...steps, { id: newId(), title }])
                 setStepDraft('')
-                if (steps.length === 0) setNeed('1')
+                if (!steps.length || +need === steps.length) setNeed(String(steps.length + 1))
               }}
             >
               <Plus size={15} /> Add step
@@ -971,11 +983,11 @@ export function HabitSheet({ habit, template }: Extract<Panel, { kind: 'habit' }
               />
             </label>
           )}
-        </fieldset>
+        </fieldset>}
         {kind === 'count' && (
           <label className="row">
             <input type="checkbox" checked={atMost} onChange={(e) => setAtMost(e.target.checked)} />
-            Count only up to the target (a cap, not a floor)
+            Stay at or below this limit. Enter 0 to record a day with none.
           </label>
         )}
         <fieldset className="cover-field">
@@ -1138,9 +1150,11 @@ export function HabitGoalControl({ habit: h }: { habit: Habit }) {
       <Button
         tone="pale"
         className="small"
-        disabled={!(Number(value) >= 1) || Number(value) === h.target}
+        disabled={!Number.isInteger(+value) || +value < 1 || +value > 1000000 || +value === h.target}
         onClick={() => {
-          save(setGoal(h, today, Math.max(1, Math.round(Number(value)))))
+          const updated = setGoal(h, today, +value)
+          if (updated === h) return toast('Goal history is full.')
+          save(updated)
           toast('Goal updated. Earlier days keep their old goal.')
         }}
       >
@@ -1154,16 +1168,21 @@ export function HabitGoalControl({ habit: h }: { habit: Habit }) {
 }
 
 export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLog' }>) {
-  const { today, toast, close, update, sample, data } = useApp()
+  const { today, toast, close, now, sample, data } = useApp()
   const { change } = useHabits()
-  const steps = h.steps || []
-  const doneSteps = (h.entries[day]?.steps || []).filter((id) => steps.some((st) => st.id === id))
+  const current = data.growth.habits.find(x => x.id === h.id) ?? h
+  const goal = goalOn(current, day)
+  const steps = h.kind === 'build' ? h.steps ?? [] : []
+  const [doneSteps, setDoneSteps] = useState(h.entries[day]?.steps ?? [])
+  const [changedSteps, setChangedSteps] = useState(false)
   function flipStep(id: string, checked: boolean) {
-    if (sample) return toast('Sample space is read-only.')
-    update((d) => {
-      const current = d.growth.habits.find((x) => x.id === h.id)
-      return !current ? d : { ...d, growth: putHabit(d.growth, setStep(current as HabitX, day, id, !checked)) }
-    })
+    const ids = new Set(doneSteps)
+    if (checked) ids.delete(id)
+    else ids.add(id)
+    const selected = steps.filter(s => ids.has(s.id)).map(s => s.id)
+    setDoneSteps(selected)
+    setChangedSteps(true)
+    setChoice(selected.length >= stepsNeeded(h) ? 'done' : 'open')
   }
   const log = h.entries[day]
   const [choice, setChoice] = useState<'done' | 'miss' | 'open' | 'rest'>(
@@ -1174,6 +1193,9 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
   const [cost, setCost] = useState(log?.cost != null ? String(log.cost) : '')
   const currency = data.ledger.currency
   function save() {
+    if (sample) return toast('Sample space is read-only.')
+    if (h.kind === 'count' && choice !== 'rest' && count && (!Number.isInteger(+count) || +count < 0 || +count > 10_000_000))
+      return toast('Enter a whole number from 0 to 10,000,000.')
     const amount = cost.trim() ? Number(cost) : undefined
     if (amount !== undefined && (!Number.isFinite(amount) || amount < 0 || amount > 10000000 || Math.round(amount * 100) !== amount * 100))
       return toast('Enter a cost of 0 or more, with at most two decimals.')
@@ -1189,13 +1211,15 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
             : choice === 'miss'
               ? 0
               : undefined
-    // Merge into the existing day so checklist steps and the check-in time survive a save.
-    change(h, day, { ...log, value, rest: choice === 'rest', note: note.trim(), cost: amount })
+    const stamp = value != null || doneSteps.length ? log?.at ?? (day === today ? now.toTimeString().slice(0, 5) : undefined) : undefined
+    change(h, day, {
+      ...log, value, rest: choice === 'rest' || undefined, note: note.trim() || undefined, cost: amount,
+      at: stamp, steps: changedSteps ? (doneSteps.length ? doneSteps : undefined) : log?.steps,
+    }, 'Check-in saved')
     close()
-    toast('Check-in saved', () => change(h, day, log || {}))
   }
   return (
-    <Sheet title={labelDay(day, today) + ' · Check-in'}>
+    <Sheet className="db-habit-sheet" title={labelDay(day, today) + ' · Check-in'}>
       <form
         className="form"
         onSubmit={(e) => {
@@ -1217,12 +1241,13 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
               ))}
             </ul>
           )}
-          <HabitGoalControl habit={h} />
+          {day === today && <HabitGoalControl habit={current} />}
+          {h.kind === 'count' && day !== today && <p className="hint">Goal for this day · {goal.target} {goal.unit}</p>}
         </div>
         {h.kind === 'count' ? (
           <>
             <label>
-              Count in {h.unit}
+              Count in {goal.unit}
               <input
                 type="number"
                 min={0}
@@ -1253,7 +1278,13 @@ export function HabitLogSheet({ habit: h, day }: Extract<Panel, { kind: 'habitLo
                 ['open', 'Unmarked'],
               ] as const
             ).map(([v, l]) => (
-              <button key={v} type="button" aria-pressed={v === choice} onClick={() => setChoice(v)}>
+              <button key={v} type="button" aria-pressed={v === choice && !(v === 'open' && doneSteps.length)} onClick={() => {
+                setChoice(v)
+                if (steps.length) {
+                  setChangedSteps(true)
+                  setDoneSteps(v === 'done' ? steps.map(s => s.id) : [])
+                }
+              }}>
                 {l}
               </button>
             ))}

@@ -4,7 +4,7 @@
 // comment; nothing here is copied Dart source, and the data model stays the
 // one Daybloom already stores.
 import { dateOf, offset } from './dates.ts'
-import { everyDay, goalOn, isScheduled, mark, runs, type Habit, type HabitLog } from './growth.ts'
+import { everyDay, goalOn, logHabit, mark, runs, type Habit, type HabitLog } from './growth.ts'
 
 // ------------------------------------------------------------- checklist ---
 // Upstream: Substep + CompletionOps.setStep/toggleAllSteps (habit.dart,
@@ -19,7 +19,6 @@ export type HabitStorage = {
   atMost?: boolean
   allowAnyAmount?: boolean
   category?: string
-  cover?: string
 }
 export type StepLog = HabitLog & { steps?: string[]; count?: number }
 export type HabitX = Omit<Habit, 'entries'> & HabitStorage & { entries: Record<string, StepLog> }
@@ -45,8 +44,8 @@ export function stepsNeeded(h: HabitX) {
 export function stepsDone(h: HabitX, day: string) {
   const checked = checkedSteps(h, day)
   const valid = new Set(stepsOf(h).map((s) => s.id))
-  const hit = checked.filter((c) => valid.has(c)).length
-  return hit >= stepsNeeded(h)
+  const hit = new Set(checked.filter((c) => valid.has(c))).size
+  return valid.size > 0 && hit >= stepsNeeded(h)
 }
 
 // ---------------------------------------------------------------- kinds ---
@@ -64,13 +63,13 @@ export const strengthHalfLife = 12
 export function dayValue(h: HabitX, day: string, today: string): number {
   if (day > today) return 0
   const status = mark(h, day)
-  if (status === 'off' || status === 'pause') return 0
-  if (streakKind(h) === 'negative')
-    // A clean day for an avoid habit is a day with no slip logged.
-    return status === 'miss' ? 0 : status === 'open' || status === 'done' || status === 'rest' ? 1 : 0
   if (status === 'done') return 1
-  if (status === 'rest') return 0
-  if (status === 'miss') return 0
+  if (status !== 'part') return 0
+  if (hasSteps(h)) {
+    const valid = new Set(stepsOf(h).map(s => s.id))
+    const count = new Set(checkedSteps(h, day).filter(id => valid.has(id))).size
+    return Math.min(1, count / stepsNeeded(h))
+  }
   const log = h.entries[day]
   if (!log?.value) return 0
   const goal = goalOn(h, day).target || 1
@@ -83,8 +82,9 @@ export function strength(h: HabitX, today: string): number {
   for (let i = 0; i < strengthWindow; i++) {
     const day = offset(today, -i)
     if (day < h.start) continue
-    if (!isScheduled(h, day)) continue
-    if (h.pauses.some((p) => p.start <= day && (!p.end || day <= p.end))) continue
+    const status = mark(h, day)
+    if (status === 'off' || status === 'pause' || status === 'rest') continue
+    if (day === today && status === 'open') continue
     const weight = Math.pow(0.5, i / strengthHalfLife)
     norm += weight
     score += weight * dayValue(h, day, today)
@@ -102,6 +102,7 @@ export type QuantBucket = { day: string; value: number; future?: boolean }
 export function quantBuckets(h: Habit, today: string, range: QuantRange, back = 0): QuantBucket[] {
   const amount = (day: string) => {
     const log = h.entries[day] as HabitLog & { count?: number } | undefined
+    if (day > today || log?.rest) return 0
     const value = log?.value ?? log?.count ?? 0
     return typeof value === 'number' && value > 0 ? value : 0
   }
@@ -121,7 +122,7 @@ export function quantBuckets(h: Habit, today: string, range: QuantRange, back = 
     const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
     return Array.from({ length: days }, (_, i) => {
       const day = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`
-      return { day, value: amount(day) }
+      return { day, value: amount(day), future: day > today }
     })
   }
   const year = Number(today.slice(0, 4)) + back
@@ -129,11 +130,11 @@ export function quantBuckets(h: Habit, today: string, range: QuantRange, back = 
     const prefix = `${year}-${String(m + 1).padStart(2, '0')}-`
     let value = 0
     for (const [day, log] of Object.entries(h.entries)) {
-      if (!day.startsWith(prefix)) continue
+      if (!day.startsWith(prefix) || day > today || log.rest) continue
       const v = (log as { value?: number }).value
       if (typeof v === 'number' && v > 0) value += v
     }
-    return { day: prefix + '01', value }
+    return { day: prefix + '01', value, future: prefix + '01' > today }
   })
 }
 export function quantTotals(h: Habit, today: string) {
@@ -143,11 +144,11 @@ export function quantTotals(h: Habit, today: string) {
   let goalDays = 0
   for (const [day, log] of Object.entries(h.entries)) {
     const value = (log as { value?: number }).value
-    if (typeof value !== 'number' || value <= 0) continue
+    if (day > today || log.rest || typeof value !== 'number' || value < 0) continue
     total += value
     loggedDays++
     best = Math.max(best, value)
-    if (day <= today && value >= goalOn(h, day).target) goalDays++
+    if (mark(h, day) === 'done') goalDays++
   }
   return { total, average: loggedDays ? total / loggedDays : 0, best, loggedDays, goalDays }
 }
@@ -192,68 +193,38 @@ export function avoidMonth(h: Habit, today: string, month: string) {
 // Upstream: CompletionOps.toggle — a positive habit toggles between done and
 // not done; a quantitative habit fills to its goal on first tap; an avoid habit
 // logs a slip on tap and clears it on the second tap.
-export function toggleToday(h: HabitX, day: string, now: Date = new Date()): HabitX {
-  const existing = h.entries[day]
-  const status = mark(h, day)
-  const stamp = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')
-  const write = (log: StepLog | undefined) => {
-    const entries = { ...h.entries }
-    if (!log) delete entries[day]
-    else entries[day] = log
-    return { ...h, entries } as HabitX
-  }
-  if (streakKind(h) === 'negative') {
-    return write(status === 'miss' ? { ...existing, value: undefined } : { ...existing, value: 0, at: stamp })
-  }
-  if (hasSteps(h)) {
-    const all = stepsOf(h).map((s) => s.id)
-    return write(status === 'done' ? { ...existing, steps: [], value: undefined } : { ...existing, steps: all, value: stepsNeeded(h), at: stamp })
-  }
-  if (streakKind(h) === 'quantitative') {
-    const goal = goalOn(h, day).target || 1
-    const value = existing?.value ?? 0
-    return write(value >= goal ? { ...existing, value: undefined } : { ...existing, value: goal, at: stamp })
-  }
-  return write(status === 'done' ? { ...existing, value: undefined } : { ...existing, value: 1, at: stamp })
+function progressLog(h: HabitX, day: string, value: number | undefined, steps: string[] | undefined, now: Date | null) {
+  const previous = h.entries[day]
+  const stamp = now && String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')
+  return logHabit(h, day, {
+    ...previous, value, steps, rest: undefined,
+    at: value == null && !steps?.length ? undefined : previous?.at ?? stamp ?? undefined,
+  })
 }
-/** Upstream CompletionOps.setStep — check or clear one checklist step. */
-export function setStep(h: HabitX, day: string, stepId: string, checked: boolean, now: Date = new Date()): HabitX {
-  const existing = h.entries[day] ?? {}
+export function toggleToday(h: HabitX, day: string, now: Date | null = new Date()): HabitX {
+  const status = mark(h, day)
+  if (h.kind === 'avoid') return progressLog(h, day, status === 'miss' ? undefined : 0, undefined, now)
+  if (status === 'done') return progressLog(h, day, undefined, undefined, now)
+  if (h.kind === 'count') return progressLog(h, day, goalOn(h, day).target, undefined, now)
+  const steps = hasSteps(h) ? stepsOf(h).map(s => s.id) : undefined
+  return progressLog(h, day, 1, steps, now)
+}
+/** Checklist IDs carry partial progress. Build goals have a binary value. */
+export function setStep(h: HabitX, day: string, stepId: string, checked: boolean, now: Date | null = new Date()): HabitX {
   const valid = new Set(stepsOf(h).map((s) => s.id))
-  if (!valid.has(stepId)) return h
+  if (h.kind !== 'build' || !valid.has(stepId)) return h
   const current = new Set(checkedSteps(h, day))
   if (checked) current.add(stepId)
   else current.delete(stepId)
   const steps = [...current].filter((s) => valid.has(s))
-  const entries = { ...h.entries }
-  if (!steps.length) delete entries[day]
-  else {
-    // `value` is the fraction of the needed steps so a partly checked day reads
-    // as partial, while `steps` keeps exactly which steps were checked.
-    const needed = Math.max(1, stepsNeeded(h))
-    entries[day] = {
-      ...existing,
-      steps,
-      value: steps.length >= needed ? needed : steps.length / needed,
-      at: String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'),
-    }
-  }
-  return { ...h, entries } as HabitX
+  return progressLog(h, day, steps.length >= stepsNeeded(h) ? 1 : undefined, steps.length ? steps : undefined, now)
 }
 /** Upstream CompletionOps.addProgress — a quantitative habit moves by a delta. */
-export function addProgress(h: HabitX, day: string, delta: number, now: Date = new Date()): HabitX {
+export function addProgress(h: HabitX, day: string, delta: number, now: Date | null = new Date()): HabitX {
+  if (h.kind !== 'count' || !Number.isInteger(delta)) return h
   const current = h.entries[day]?.value ?? 0
   const next = Math.max(0, Math.min(10000000, current + delta))
-  const entries = { ...h.entries }
-  const log = h.entries[day] ?? {}
-  if (next === 0) delete entries[day]
-  else
-    entries[day] = {
-      ...log,
-      value: next,
-      at: String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'),
-    }
-  return { ...h, entries } as HabitX
+  return progressLog(h, day, next || (h.atMost && current ? 0 : undefined), undefined, now)
 }
 
 // ------------------------------------------------------------- running laps ---
@@ -274,9 +245,9 @@ export function weekTallies(habits: HabitX[], first: string) {
     let done = 0
     for (const h of habits) {
       const status = mark(h, day)
-      if (status === 'off' || status === 'pause') continue
+      if (status === 'off' || status === 'pause' || status === 'rest') continue
       scheduled++
-      if (status === 'done' || (hasSteps(h) && stepsDone(h, day))) done++
+      if (status === 'done') done++
     }
     return { day, scheduled, done }
   })
@@ -299,7 +270,7 @@ export function yearHeat(h: HabitX, today: string, weeks = 52): HeatCell[][] {
       let status = 'off'
       if (day <= today) {
         status = mark(h, day)
-        if (status === 'done' || (hasSteps(h) && stepsDone(h, day))) level = 4
+        if (status === 'done') level = 4
         else if (status === 'part') level = 2
         else if (status === 'rest') level = 1
         else if (status === 'miss') level = 3
@@ -334,9 +305,9 @@ export function rangeStats(h: HabitX, from: string, to: string) {
   let value = 0
   for (let d = from; d <= to; d = offset(d, 1)) {
     const m = mark(h, d)
-    if (m === 'off' || m === 'pause') continue
+    if (m === 'off' || m === 'pause' || m === 'rest') continue
     scheduled++
-    if (m === 'done' || (hasSteps(h) && stepsDone(h, d))) done++
+    if (m === 'done') done++
     value += h.entries[d]?.value ?? 0
   }
   return { done, scheduled, missed: scheduled - done, value, rate: scheduled ? done / scheduled : 0 }
