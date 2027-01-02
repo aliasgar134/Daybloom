@@ -1,6 +1,6 @@
 // Task engine additions modelled on Tiqo's task pipeline: subtasks,
 // dependencies, Kanban status, Eisenhower quadrants, templates and smart lists.
-import { offset, dateOf } from './dates.ts'
+import { offset, dateOf, localDate } from './dates.ts'
 import { categories, newId, type Category, type Data, type Task } from './model.ts'
 import { repeatDates, type RepeatRule } from './repetition.ts'
 
@@ -20,16 +20,17 @@ export const quadrants = [
 ] as const
 export function effectiveStatus(t: Task): TaskStatus {
   if (t.done) return 'done'
-  return t.status ?? 'todo'
+  return t.status === 'done' ? 'todo' : t.status ?? 'todo'
 }
 export function toggleDone(t: Task): Task {
   const done = !t.done
-  return { ...t, done, status: done ? 'done' : 'todo', notesDone: done ? true : t.notesDone }
+  return { ...t, done, status: done ? 'done' : 'todo' }
 }
 export function toggleSubtask(t: Task, id: string): Task {
   const subtasks = (t.subtasks ?? []).map((s) => (s.id === id ? { ...s, done: !s.done } : s))
   const allDone = subtasks.length > 0 && subtasks.every((s) => s.done)
-  return { ...t, subtasks, done: allDone ? true : t.done, status: allDone ? 'done' : t.status }
+  const reopen = t.done && !allDone && t.subtasks?.every(s => s.done)
+  return { ...t, subtasks, done: allDone || (t.done && !reopen), status: allDone ? 'done' : reopen ? 'todo' : t.status }
 }
 export function progressOf(t: Task) {
   const list = t.subtasks ?? []
@@ -37,7 +38,8 @@ export function progressOf(t: Task) {
   return list.filter((s) => s.done).length / list.length
 }
 export function blockers(tasks: Task[], task: Task) {
-  const deps = task.dependsOn ?? []
+  if (!task.dependsOn?.length) return []
+  const deps = task.dependsOn
   return tasks.filter((t) => deps.includes(t.id) && !t.done)
 }
 export function hasBlocker(tasks: Task[], task: Task) {
@@ -51,13 +53,14 @@ export function quadrantOf(t: Task, today: string): 0 | 1 | 2 | 3 {
 export function smartLists(data: Data, today: string) {
   const open = data.tasks.filter((t) => !t.done && !t.template)
   const week = offset(today, 7)
+  const unfinished = new Set(open.map(t => t.id))
   const lists = {
     inbox: open.filter((t) => !t.section && t.category === 'Personal' && !t.time),
     today: open.filter((t) => t.day === today),
     overdue: open.filter((t) => t.day < today),
     upcoming: open.filter((t) => t.day > today && t.day <= week),
     pinned: open.filter((t) => t.pinned),
-    blocked: open.filter((t) => hasBlocker(data.tasks, t)),
+    blocked: open.filter(t => t.dependsOn?.some(id => unfinished.has(id))),
     anytime: open.filter((t) => !t.time),
   }
   return lists
@@ -67,21 +70,22 @@ export function smartLists(data: Data, today: string) {
  * number so a keyboard reorder survives a reload without rewriting every row.
  * Tiqo's drag reorder has the same keyboard route (move up / move down).
  */
-export function reorderTask(tasks: Task[], id: string, direction: -1 | 1): Task[] {
+export function reorderTask(tasks: Task[], id: string, direction: -1 | 1 | string, visible?: ReadonlySet<string>): Task[] {
   const target = tasks.find((t) => t.id === id)
   if (!target) return tasks
   const group = tasks
-    .filter((t) => (t.section || '') === (target.section || ''))
+    .filter(t => (t.section || '') === (target.section || '') && !!t.pinned === !!target.pinned && (!visible || visible.has(t.id)))
     .sort(taskRank)
   const index = group.findIndex((t) => t.id === id)
-  const swap = index + direction
-  if (index < 0 || swap < 0 || swap >= group.length) return tasks
+  const swap = typeof direction === 'string' ? group.findIndex(t => t.id === direction) : index + direction
+  if (index < 0 || swap < 0 || swap >= group.length || index === swap) return tasks
   // Rewrite the ranks of the whole group in steps of ten so there is always a
   // gap between neighbouring tasks.
   const order = [...group]
-  ;[order[index], order[swap]] = [order[swap], order[index]]
+  order.splice(index, 1)
+  order.splice(swap, 0, target)
   const ranks = new Map(order.map((t, i) => [t.id, (i + 1) * 10]))
-  return tasks.map((t) => (ranks.has(t.id) ? { ...t, rank: ranks.get(t.id) } : t))
+  return tasks.map((t) => (ranks.has(t.id) && t.rank !== ranks.get(t.id) ? { ...t, rank: ranks.get(t.id) } : t))
 }
 /** The sort used for a section: explicit rank first, then day, time and priority. */
 export function taskRank(a: Task, b: Task) {
@@ -91,7 +95,7 @@ export function taskRank(a: Task, b: Task) {
     ra - rb ||
     a.day.localeCompare(b.day) ||
     (a.time || '99:99').localeCompare(b.time || '99:99') ||
-    Number(b.important) - Number(a.important)
+    Number(b.important) - Number(a.important) || (b.priority ?? 0) - (a.priority ?? 0)
   )
 }
 export function sectionsOf(tasks: Task[]) {
@@ -128,7 +132,7 @@ export const templates: { id: string; name: string; hint: string; tasks: Templat
   {
     id: 'weekly',
     name: 'Weekly reset',
-    hint: 'Twenty minutes on the weekend',
+    hint: 'Set aside 25 minutes to reset',
     tasks: [
       { title: 'Empty the inbox', category: 'Work', duration: 10 },
       { title: 'Choose the three priorities of the week', category: 'Personal', duration: 5 },
@@ -154,7 +158,7 @@ export function applyTemplate(templateId: string, day: string): Task[] {
     id: newId(),
     title: t.title,
     category: t.category,
-    day: day,
+    day: offset(day, t.offsetDays ?? 0),
     time: '',
     duration: t.duration ?? 15,
     important: t.important ?? false,
@@ -164,82 +168,63 @@ export function applyTemplate(templateId: string, day: string): Task[] {
     status: 'todo' as const,
   }))
 }
+// Only consume whole tokens. A fragment in an email, URL or sentence is title
+// text. Reject ambiguous scheduling inputs before they can enter a journal.
 export function quickParse(text: string, today: string) {
-  // Tiqo's quick-add tokens: !priority, #category, @time, *day, ~duration.
-  const trimmed = text.trim()
-  if (!trimmed) return null
-  const meta: {
-    title: string
-    day: string
-    time: string
-    duration: number
-    important: boolean
-    priority: 0 | 1 | 2 | 3
-    category: Category
-    tags: string[]
-  } = {
-    title: trimmed,
-    day: today,
-    time: '',
-    duration: 15,
-    important: false,
-    priority: 0,
-    category: 'Personal',
-    tags: [],
+  const parts = text.trim().split(/\s+/)
+  const title: string[] = []
+  const tags: string[] = []
+  let category: Category | undefined
+  let day = ''
+  let duration = 0
+  let time = ''
+  let priority: 0 | 1 | 2 | 3 = 0
+  for (let i = 0; i < parts.length; i++) {
+    const token = parts[i]
+    if (/^@\d/.test(token)) {
+      const m = token.match(/^@(\d{1,2})(?::(\d{2}))?(am|pm)?$/i)
+      if (!m || time) return null
+      const meridiem = (m[3] || (/^(am|pm)$/i.test(parts[i + 1]) ? parts[++i] : '')).toLowerCase()
+      let hour = Number(m[1])
+      const minutes = m[2] || '00'
+      if (+minutes >= 60 || hour >= 24 || (meridiem && (hour < 1 || hour > 12))) return null
+      if (meridiem) hour = hour % 12 + (meridiem === 'pm' ? 12 : 0)
+      time = String(hour).padStart(2, '0') + ':' + minutes
+    } else if (/^~/.test(token)) {
+      const m = token.match(/^~(\d{1,3})(m|mins?|minutes?|h|hrs?|hours?)?$/i)
+      if (!m || duration) return null
+      const unit = m[2] || (/^(m|mins?|minutes?|h|hrs?|hours?)$/i.test(parts[i + 1]) ? parts[++i] : 'm')
+      duration = Number(m[1]) * (/^h/i.test(unit) ? 60 : 1)
+      if (duration < 1 || duration > 720) return null
+    } else if (/^\*(?:\d|today|tomorrow|mon|tue|wed|thu|fri|sat|sun)/i.test(token)) {
+      if (day) return null
+      const date = token.slice(1).toLowerCase()
+      if (date === 'today') day = today
+      else if (date === 'tomorrow') day = offset(today, 1)
+      else if (/^\d{4}-\d\d-\d\d$/.test(date) && localDate(dateOf(date)) === date) day = date
+      else if (/^(mon(day)?|tue(sday)?|wed(nesday)?|thu(rsday)?|fri(day)?|sat(urday)?|sun(day)?)$/.test(date)) {
+        const target = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(date.slice(0, 3))
+        day = offset(today, (target - dateOf(today).getDay() + 7) % 7 || 7)
+      } else return null
+      if (day < '2000-01-01' || day > '2099-12-31') return null
+    } else if (/^#[\p{L}\p{M}\p{N}_-]+$/u.test(token)) {
+      const raw = token.slice(1)
+      const found = categories.find(c => c.toLowerCase() === raw.toLowerCase())
+      if (found && category && category !== found) return null
+      if (found) category = found
+      else if (!tags.includes(raw)) tags.push(raw)
+      if (raw.length > 40 || tags.length > 20) return null
+    } else if (/^!+$/.test(token)) {
+      if (priority || token.length > 3) return null
+      priority = token.length as 1 | 2 | 3
+    } else title.push(token)
   }
-  const timeMatch = trimmed.match(/@(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i)
-  if (timeMatch) {
-    let h = Number(timeMatch[1])
-    const m = timeMatch[2] ?? '00'
-    const ap = timeMatch[3]?.toLowerCase()
-    if (ap === 'pm' && h < 12) h += 12
-    if (ap === 'am' && h === 12) h = 0
-    if (h >= 0 && h <= 23) meta.time = String(h).padStart(2, '0') + ':' + m
+  const name = title.join(' ').trim()
+  if (!name || name.length > 160) return null
+  return {
+    title: name, day: day || today, time, duration: duration || 15, important: priority > 0,
+    priority, category: category ?? 'Personal', tags,
   }
-  const durMatch = trimmed.match(/~(\d{1,3})\s*(m|min|minutes?|h|hr|hours?)?/i)
-  if (durMatch) {
-    const n = Number(durMatch[1])
-    const unit = (durMatch[2] || 'm').toLowerCase()
-    meta.duration = Math.max(1, Math.min(720, unit.startsWith('h') ? n * 60 : n))
-  }
-  const dayMatch = trimmed.match(/\*(today|tomorrow|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)/i)
-  if (dayMatch) {
-    const token = dayMatch[1].toLowerCase()
-    if (token === 'tomorrow') meta.day = offset(today, 1)
-    else if (token !== 'today') {
-      const names = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
-      const target = names.findIndex((n) => token.startsWith(n))
-      let diff = (target - dateOf(today).getDay() + 7) % 7
-      if (diff === 0) diff = 7
-      meta.day = offset(today, diff)
-    }
-  }
-  const tagMatches = [...trimmed.matchAll(/#([\w-]+)/g)].map((m) => m[1])
-  for (const raw of tagMatches) {
-    const found = categories.find((c) => c.toLowerCase() === raw.toLowerCase())
-    if (found) meta.category = found
-    else meta.tags.push(raw.slice(0, 40))
-  }
-  const bang = (trimmed.match(/!{1,3}/) || [''])[0]
-  if (bang === '!') meta.important = true
-  else if (bang === '!!') {
-    meta.important = true
-    meta.priority = 2
-  } else if (bang === '!!!') {
-    meta.important = true
-    meta.priority = 3
-  }
-  meta.title =
-    trimmed
-      .replace(/@(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/gi, '')
-      .replace(/~(\d{1,3})\s*(m|min|minutes?|h|hr|hours?)?/gi, '')
-      .replace(/\*(today|tomorrow|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)/gi, '')
-      .replace(/#([\w-]+)/g, '')
-      .replace(/!{1,3}/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  if (!meta.title) return null
-  return meta
 }
 export function expandSeries(task: Task, start: string, count: number): Task[] {
   if (!task.series || dateOf(task.day) > dateOf(start)) return []

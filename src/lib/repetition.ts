@@ -53,8 +53,15 @@ export function createSeries(first: Task, repeat: RepeatDraft): Task[] {
   return repeatDates(first.day, repeat).map((day, i) => ({
     ...first,
     day,
-    series,
+    series: { ...series },
     done: false,
+    ...(first.status ? { status: 'todo' as const } : {}),
+    ...(first.notesDone ? { notesDone: false } : {}),
+    ...(first.tags ? { tags: [...first.tags] } : {}),
+    ...(first.dependsOn ? { dependsOn: [...first.dependsOn] } : {}),
+    ...(first.subtasks ? {
+      subtasks: first.subtasks.map(step => ({ ...step, id: i === 0 ? step.id : newId(), done: false })),
+    } : {}),
     id: i === 0 ? first.id : newId(),
   }))
 }

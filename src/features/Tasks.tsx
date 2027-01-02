@@ -29,6 +29,9 @@ import {
   DropSelect,
 } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
+import { TaskDetails } from './ProductPlan.tsx'
+import { applyTaskEdits, conflictsWithSeries, planOrder, restoreRemoved, seriesEdits, undoAdded, validTaskDay, wouldCycle } from '../lib/productPlan.ts'
+import { toggleDone } from '../lib/taskEngine.ts'
 import { clock, duration, formatDate, labelDay, offset } from '../lib/dates.ts'
 import {
   createSeries,
@@ -58,7 +61,7 @@ export function TaskRow({
   compact?: boolean
   last?: boolean
 }) {
-  const { update, open, toast, today } = useApp()
+  const { data, update, open, toast, today } = useApp()
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -85,20 +88,21 @@ export function TaskRow({
     setMenu(false)
     open({ kind: 'task', task })
   }
-  function patch(changes: Partial<Task>) {
-    update((d) => putTask(d, { ...task, ...changes }))
+  function patch(changes: Partial<Task>, message = 'Task updated') {
+    const edits = [{ before: task, after: { ...task, ...changes } }]
+    update(d => applyTaskEdits(d, edits))
     setMenu(false)
+    toast(message, () => update(d => applyTaskEdits(d, edits, true)))
   }
   function postpone() {
     const day = offset(task.day < today ? today : task.day, 1)
-    patch({ day })
-    toast('Moved to ' + labelDay(day, today), () =>
-      update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === task.id ? { ...t, day: task.day } : t)) })),
-    )
+    if (!validTaskDay(day)) return toast('Choose a date through December 2099.')
+    if (conflictsWithSeries(data.tasks, task, day)) return toast('There’s already a task in this series on that day.')
+    patch({ day }, 'Moved to ' + labelDay(day, today))
   }
   function remove() {
-    update((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== task.id) }))
-    toast('Task deleted', () => update((d) => putTask(d, task)))
+    update(d => ({ ...d, tasks: d.tasks.filter(t => t !== task) }))
+    toast('Task deleted', () => update(d => ({ ...d, tasks: restoreRemoved(d.tasks, data.tasks, [task]) })))
   }
   return (
     <div className={`task-row ${compact ? 'compact' : ''} ${task.done ? 'done' : ''}`}>
@@ -108,11 +112,11 @@ export function TaskRow({
         role="checkbox"
         aria-checked={task.done}
         aria-label={task.title}
-        onClick={() => patch({ done: !task.done })}
+        onClick={() => patch(toggleDone(task), task.done ? 'Task reopened' : 'Task completed')}
       >
         <span>{task.done && <Check size={14} strokeWidth={3.3} />}</span>
       </button>
-      <button type="button" className="task-content" onClick={edit}>
+      <button type="button" className="task-content" aria-label={'Edit ' + task.title} onClick={edit}>
         <span className="sr-only">Edit </span>
         <span className="task-copy">
           <span className="task-name">
@@ -176,7 +180,7 @@ export function TaskRow({
 }
 export function TaskCard() {
   const { data, today, open, navigate } = useApp()
-  const tasks = dailyTasks(data, today)
+  const tasks = dailyTasks(data, today).filter(t => !t.template).sort(planOrder)
   const done = tasks.filter((t) => t.done).length
   const shown =
     tasks.length > 5 ? [...tasks].sort((a, b) => Number(a.done) - Number(b.done)).slice(0, 5) : tasks
@@ -413,7 +417,7 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
     const discard = new Set(later.map((t) => t.id))
     update((d) => ({ ...d, tasks: d.tasks.filter((t) => !discard.has(t.id)) }))
     close()
-    toast('Removed later tasks', () => update((d) => ({ ...d, tasks: [...d.tasks, ...later] })))
+    toast('Removed later tasks', () => update(d => ({ ...d, tasks: restoreRemoved(d.tasks, data.tasks, later) })))
   }
   function patch(changes: Partial<Task>) {
     setTask((t) => ({ ...t, ...changes }))
@@ -421,7 +425,15 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
   function save(e: FormEvent) {
     e.preventDefault()
     if (!task.title.trim()) return setError('Give your task a name.')
-    if (!task.day) return setError('Choose a date.')
+    if (!validTaskDay(task.day)) return setError('Choose a valid date through December 2099.')
+    if (!Number.isInteger(+length) || +length < 1 || +length > 720) return setError('Enter 1 to 720 whole minutes.')
+    if (task.subtasks?.some(s => !s.title.trim())) return setError('Give each checklist step a name.')
+    if (task.title.trim().length > 160 || task.notes.length > 1500) return setError('Shorten the task name or notes.')
+    if (!existing && data.tasks.length >= 50000) return setError('There is no more room for tasks.')
+    if (task.dependsOn?.length && wouldCycle(data.tasks, task.id, task.dependsOn))
+      return setError('These tasks would depend on each other. Remove one dependency.')
+    if (existing && existing.day !== task.day && conflictsWithSeries(data.tasks, task, task.day))
+      return setError('This series already has a task on that day.')
     // Setting a length is the user measuring it, so it stops being an estimate.
     const value = {
       ...task,
@@ -429,6 +441,9 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
       durationEstimated: Number(length) === task.duration ? task.durationEstimated : false,
       title: task.title.trim(),
       notes: task.notes.trim(),
+      section: task.section?.trim() || undefined,
+      subtasks: task.subtasks?.map(s => ({ ...s, title: s.title.trim() })),
+      status: task.done ? 'done' as const : task.status === 'done' ? 'todo' as const : task.status,
     }
     if (repeat) {
       const generated = createSeries(value, repeat)
@@ -436,47 +451,28 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
         return setError('Choose 2 to ' + maxOccurrences + ' dates through December 2099.')
       if (data.tasks.length + generated.length > 50000)
         return setError('There is no room for this many tasks.')
-      const created = new Set(generated.map((t) => t.id))
       update((d) => ({ ...d, tasks: [...d.tasks, ...generated] }))
       close()
       toast('Added ' + generated.length + ' tasks', () =>
-        update((d) => ({ ...d, tasks: d.tasks.filter((t) => !created.has(t.id)) })),
+        update((d) => ({ ...d, tasks: undoAdded(d.tasks, generated) })),
       )
       return
     }
-    if (existing && applyLater && later.length) {
-      const previous = new Map([existing, ...later].map((t) => [t.id, t]))
-      const { title, time, category, duration, important, notes } = value
-      update((d) => ({
-        ...d,
-        tasks: d.tasks.map((t) =>
-          t.id === existing.id
-            ? value
-            : previous.has(t.id)
-              ? { ...t, title, time, category, duration, important, notes, durationEstimated: value.durationEstimated }
-              : t,
-        ),
-      }))
+    if (existing) {
+      const edits = seriesEdits(existing, value, applyLater ? later : [])
+      update(d => applyTaskEdits(d, edits))
       close()
-      toast('Updated ' + previous.size + ' tasks', () =>
-        update((d) => ({ ...d, tasks: d.tasks.map((t) => previous.get(t.id) ?? t) })),
-      )
+      toast(edits.length > 1 ? 'Updated ' + edits.length + ' tasks' : 'Task updated',
+        () => update(d => applyTaskEdits(d, edits, true)))
       return
     }
-    update((d) => putTask(d, value))
+    update(d => putTask(d, value))
     close()
-    toast(
-      existing
-        ? 'Task updated'
-        : `Task added for ${labelDay(task.day, today).replace(/^Today$|^Tomorrow$/, (v) => v.toLowerCase())}`,
-      () =>
-        update((d) =>
-          existing ? putTask(d, existing) : { ...d, tasks: d.tasks.filter((t) => t.id !== task.id) },
-        ),
-    )
+    toast('Task added for ' + labelDay(task.day, today).replace(/^Today$|^Tomorrow$/, v => v.toLowerCase()),
+      () => update(d => ({ ...d, tasks: undoAdded(d.tasks, [value]) })))
   }
   return (
-    <Sheet title={existing ? 'Edit task' : 'Add task'}>
+    <Sheet className="db-task-sheet" title={existing ? 'Edit task' : 'Add task'}>
       <form className="form" onSubmit={save}>
         {task.planStep &&
           data.growth.plans.some(
@@ -577,6 +573,12 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
                 </label>
               )}
             </div>
+            {dates.length > 0 && (
+              <details className="db-repeat">
+                <summary>Review all dates</summary>
+                <ol>{dates.map(d => <li key={d}>{formatDate(d, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</li>)}</ol>
+              </details>
+            )}
             {repeat && (
               <p className="hint" role="status">
                 {dates.length
@@ -607,7 +609,11 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
                   />
                   Also edit {later.length} later {later.length === 1 ? 'task' : 'tasks'}
                 </label>
-                <p className="hint">Changes apply to unfinished tasks ahead. Their dates stay the same.</p>
+                <p className="hint">Only changes to the name, time, category, length, importance, section and notes carry forward. Later dates and checklists stay separate.</p>
+                <details className="db-repeat">
+                  <summary>Review later dates</summary>
+                  <ol>{later.slice().sort(taskOrder).map(t => <li key={t.id}>{prettyDay(t.day)}</li>)}</ol>
+                </details>
                 <DeleteControl
                   label={'Remove ' + later.length + ' later ' + (later.length === 1 ? 'task' : 'tasks')}
                   onDelete={removeLater}
@@ -628,6 +634,7 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
             onChange={(e) => patch({ notes: e.target.value })}
           />
         </label>
+        <TaskDetails task={task} patch={patch} />
         <div className="spread check-row">
           <label>
             <input
@@ -661,7 +668,7 @@ export function TaskSheet({ draft }: { draft?: TaskDraft }) {
               onClick={() => {
                 update((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== task.id) }))
                 close()
-                toast('Task deleted', () => update((d) => putTask(d, existing)))
+                toast('Task deleted', () => update(d => ({ ...d, tasks: restoreRemoved(d.tasks, data.tasks, [existing]) })))
               }}
             >
               <Trash2 size={19} />
