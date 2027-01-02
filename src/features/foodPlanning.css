@@ -1,0 +1,528 @@
+/* Layout is local to Plan & shop. Separate it from measured diary totals. */
+.db-planning {
+  margin-top: 1rem;
+  --plan-muted: #506556;
+  color: var(--ink);
+}
+.db-plan-calendar {
+  background: #edf5e8;
+  padding: 0.8rem 0.95rem 0.95rem;
+  border: 1px solid #dee9d8;
+  border-radius: var(--round);
+}
+.db-calendar-title {
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+.db-calendar-title h2 {
+  font-size: 1.08rem;
+  font-weight: 710;
+  color: var(--deep);
+}
+.db-calendar-title .btn {
+  margin-left: auto;
+}
+.db-calendar-title .db-date-jump {
+  font-weight: 630;
+  font-size: 0.9rem;
+  color: var(--green);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.74rem;
+  min-height: 44px;
+  background: var(--paper);
+  border-radius: 1rem;
+  position: relative;
+  cursor: pointer;
+}
+.db-date-jump input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.db-date-jump input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.db-date-jump:focus-within {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+.db-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.48rem;
+}
+.db-week-strip button {
+  min-width: 0;
+  background: #fcfdf9;
+  border-radius: 1rem;
+  padding: 0.68rem 0.12rem;
+  display: grid;
+  gap: 0.24rem;
+  justify-items: center;
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  color: var(--plan-muted);
+  border: 1px solid #e3ebdb;
+}
+.db-week-strip strong {
+  font: 720 1.23rem/1.2 var(--title);
+  color: var(--deep);
+}
+.db-week-strip button[aria-pressed='true'] {
+  background: var(--deep);
+  border-color: var(--deep);
+  color: #ddf0df;
+}
+.db-week-strip button[aria-pressed='true'] strong {
+  color: var(--paper);
+}
+.db-week-strip .db-plan-count {
+  margin-top: 0.08rem;
+  display: grid;
+  place-items: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  font-size: 0.76rem;
+  border-radius: 1rem;
+  font-weight: 650;
+}
+.db-plan-count.filled {
+  background: #d1ebca;
+  color: var(--deep);
+}
+.db-planning .card {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.db-planning .card-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.db-planning .btn,
+.db-planning .delete-text,
+.db-planning .delete-confirm {
+  font-size: 0.92rem;
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  padding: 0.62rem 0.93rem;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.db-planning .btn.text {
+  padding: 0.5rem 0.38rem;
+}
+.db-planning button:disabled {
+  cursor: not-allowed;
+}
+.db-planning .form {
+  gap: 0.92rem;
+  min-width: 0;
+}
+.db-planning .form label {
+  font-size: 0.95rem;
+  min-width: 0;
+}
+.db-planning .form input,
+.db-planning .form select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  min-height: 44px;
+}
+.db-planning .card small,
+.db-planning .subtle,
+.db-planning .hint,
+.db-planning .db-plan-empty p {
+  color: var(--plan-muted);
+  font-size: 0.9rem;
+  line-height: 1.48;
+}
+.db-planning .card small {
+  font-size: 0.84rem;
+}
+.db-planning .hint {
+  margin: 0.52rem 0;
+}
+.db-plan-empty {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto 1fr;
+  gap: 1.05rem;
+  padding: 1.05rem;
+  margin: 0.85rem 0;
+  background: #fff6df;
+  border-radius: 1.1rem;
+}
+.db-plan-empty p {
+  margin-top: 0.38rem;
+}
+.db-planning .db-food-heading h3,
+.db-plan-empty h3,
+.db-shelf-row h3,
+.db-shopping-group h3 {
+  font-size: 1.06rem;
+  font-weight: 700;
+  line-height: 1.28;
+}
+.db-food-heading > div {
+  min-width: 0;
+}
+.db-planning .db-food-heading > div > strong {
+  font-size: 0.94rem;
+}
+.db-planning .db-food-heading .hint {
+  margin: 0.22rem 0;
+}
+.db-planning .db-food-heading .db-food-plate {
+  --dish: 4.6rem;
+}
+.db-planning .db-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.72rem;
+  margin: 0.8rem 0;
+}
+.db-planning .db-actions:last-child {
+  margin-bottom: 0;
+}
+.db-planning .db-actions > .delete-text,
+.db-planning .db-actions > .delete-confirm {
+  margin-left: auto;
+}
+.db-planning .db-planned-item,
+.db-kitchen .db-shelf-row {
+  border-top: 1px solid var(--border);
+  margin-top: 1rem;
+  padding-top: 1rem;
+}
+.db-planning .db-planned-item .db-actions .btn.text:last-child {
+  margin-left: auto;
+}
+.db-plan-editor {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 1.2rem;
+  padding: 1rem;
+  margin-top: 0.9rem;
+}
+.db-plan-editor.form > .db-actions,
+.db-pantry-editor .db-actions {
+  justify-content: flex-end;
+  margin: 0;
+}
+.db-food-chooser .food-question input {
+  width: 100%;
+}
+.db-choices {
+  display: grid;
+  gap: 0;
+}
+.db-choices button,
+.db-part-line > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  text-align: left;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.db-choices .db-food-art,
+.db-part-line .db-food-art {
+  --thumb: 2.6rem;
+}
+.db-choices button span,
+.db-part-line > div span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.db-choices button span strong,
+.db-part-line > div span strong {
+  font-size: 0.94rem;
+}
+.db-choices button span small,
+.db-part-line > div span small {
+  display: block;
+  margin-top: 0.23rem;
+}
+.db-part-line > div {
+  margin-bottom: 0.45rem;
+}
+.db-planning .db-plan-estimate {
+  display: grid;
+  gap: 0.3rem;
+  line-height: 1.45;
+  padding: 0.93rem;
+  color: var(--deep);
+  background: #e6f3e4;
+  border-radius: 0.9rem;
+  font-size: 0.96rem;
+}
+.db-planning details {
+  margin-top: 0.83rem;
+  border-top: 1px solid var(--border);
+}
+.db-planning summary {
+  min-height: 44px;
+  padding: 0.78rem 0 0.55rem;
+  font-size: 0.99rem;
+  cursor: pointer;
+  font-weight: 680;
+  color: var(--green);
+}
+.db-planning details > .form {
+  padding-top: 0.6rem;
+}
+.db-planning [role='alert'] {
+  font-size: 0.94rem;
+  font-weight: 560;
+  color: var(--danger);
+  line-height: 1.52;
+}
+.db-shopping .segments {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0.6rem 0;
+}
+.db-check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 44px;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.db-check-line input[type='checkbox'] {
+  width: 1.2rem;
+  height: 1.2rem;
+  flex: none;
+  accent-color: var(--green);
+}
+.db-choices button:hover,
+.db-check-line input[type='checkbox']:checked ~ span strong {
+  color: var(--green);
+}
+.db-check-line input[type='checkbox']:checked ~ span strong {
+  text-decoration: line-through;
+}
+.db-grocery-line .db-check-line {
+  flex: 1;
+  min-width: 0;
+}
+.db-grocery-line .db-check-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.db-grocery-line .db-check-line .db-food-art {
+  --thumb: 2.48rem;
+}
+.db-grocery-line .db-check-line b,
+.db-grocery-line .db-check-line small {
+  display: block;
+}
+.db-grocery-line .db-check-line b {
+  font-size: 0.9rem;
+  color: var(--green);
+}
+.db-grocery-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.db-pantry-editor {
+  flex-basis: 100%;
+}
+.db-shopping-group {
+  margin-top: 1.22rem;
+}
+.db-shopping-group h3 {
+  font-size: 0.97rem;
+  background: var(--canvas);
+  border-radius: 0.5rem;
+  padding: 0.65rem;
+}
+.db-use {
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.95rem;
+}
+.db-shelf-row > .delete-text,
+.db-shelf-row > .delete-confirm {
+  margin-top: 0.4rem;
+  padding: 0.45rem 0;
+}
+.db-shelf-row > .db-food-heading {
+  margin-bottom: 0.5rem;
+}
+@media (max-width: 540px) {
+  .db-plan-calendar {
+    padding: 0.55rem;
+  }
+  .db-calendar-title {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.25rem;
+  }
+  .db-calendar-title .btn {
+    margin: 0;
+    grid-column: 1/3;
+    justify-self: start;
+  }
+  .db-calendar-title h2 {
+    font-size: 1rem;
+    text-align: center;
+  }
+  .db-calendar-title .db-date-jump {
+    justify-self: end;
+    grid-column: 3;
+    min-width: 0;
+    padding: 0.44rem;
+    font-size: 0.86rem;
+    gap: 0.26rem;
+  }
+  .db-week-strip {
+    gap: 3px;
+  }
+  .db-week-strip button {
+    border-radius: 0.7rem;
+    font-size: 0.77rem;
+  }
+  .db-week-strip strong {
+    font-size: 1.08rem;
+  }
+  .db-planning .db-plan-empty {
+    padding: 0.8rem;
+    gap: 0.72rem;
+  }
+  .db-plan-empty .db-food-plate {
+    --dish: 4.2rem;
+  }
+  .db-plan-editor {
+    padding: 0.78rem;
+  }
+  .db-planning .form .columns {
+    grid-template-columns: 1fr;
+  }
+}
+@container (max-width:22rem) {
+  .db-planning .form .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-grocery-line .db-check-line .db-food-art {
+    display: none;
+  }
+  .db-planning .db-actions {
+    gap: 0.25rem 0.45rem;
+  }
+  .db-planning .db-actions .btn,
+  .db-planning .db-actions .delete-text {
+    padding: 0.55rem;
+  }
+  .db-planning .db-choices button {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .db-choices button > svg {
+    display: none;
+  }
+}
+@container (max-width:16rem) {
+  .db-planning .db-week-strip,
+  .db-planning .db-calendar-title {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .db-plan-calendar .db-calendar-title > * {
+    grid-column: auto;
+  }
+  .db-planning .db-actions,
+  .db-grocery-line,
+  .db-shelf-row .spread {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-planning .db-plan-empty,
+  .db-planning .db-choices button,
+  .db-planning .db-part-line > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-planning .db-food-heading,
+  .db-planning .title-inner {
+    flex-wrap: wrap;
+  }
+}
+.no-flex-gap .db-actions > * {
+  margin-right: 0.45rem;
+  margin-bottom: 0.4rem;
+}
+.no-flex-gap .db-check-line > * + * {
+  margin-left: 0.45rem;
+}
+.no-flex-gap .db-planning .form > * + * {
+  margin-top: 0.9rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .db-week-strip button {
+    transition: transform 145ms cubic-bezier(0.22, 0.72, 0.3, 1);
+  }
+  html:not(.reduce-motion) .db-week-strip button:active {
+    transform: scale(0.96);
+  }
+}
+
+.db-planning .db-plan-editor {
+  scroll-margin-top: 250px;
+}
+.db-plan-editor:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+@media (max-width: 370px) {
+  .db-calendar-title .outlined:nth-of-type(2) {
+    justify-self: end;
+  }
+  .db-week-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width:16rem) {
+  .db-planning .db-plan-editor {
+    scroll-margin-top: 55vh;
+  }
+}
+.db-week-description {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  overflow: hidden;
+}

@@ -1,492 +1,561 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, ChefHat, ListChecks, Plus, Trash2 } from 'lucide-react'
-import { Button, CardTitle, Sheet } from '../components/common.tsx'
-import { useApp } from '../lib/context.tsx'
-import { meals, precision, scale, type Food, type Meal } from '../lib/food.ts'
-import { loadCatalogue } from '../lib/catalog.ts'
 import {
+  BookOpen,
+  CalendarDays,
+  ChefHat,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Copy,
+  Pencil,
+  Plus,
+  X,
+} from 'lucide-react'
+import { Button, CardTitle, DeleteControl, IconButton } from '../components/common.tsx'
+import { useApp } from '../lib/context.tsx'
+import { formatDate, offset } from '../lib/dates.ts'
+import { weekDays } from '../lib/maintenance.ts'
+import { newId } from '../lib/model.ts'
+import { loadCatalogue } from '../lib/catalog.ts'
+import { labelNut, popular, precision, scale, type Food } from '../lib/food.ts'
+import { undoMeal, validFoodDay } from '../lib/foodChanges.ts'
+import {
+  addToPlan,
+  describeSlot,
+  menuFor,
+  plannedOn,
+  planWrite,
+  putRecipe,
+  recipeInUse,
+  reviseSlot,
+  shopping,
+} from '../lib/foodPlanning.ts'
+import {
+  cookedGrams,
   freshMealPlan,
-  groceryList,
-  portionGrams,
   logPlanned,
-  recipePreview,
-  type MealPlanDay,
+  portionGrams,
+  recipeAsFood,
+  type MealPlan,
   type PlanSlot,
   type Recipe,
 } from '../lib/mealPlan.ts'
-import { newId } from '../lib/model.ts'
-import { formatDate } from '../lib/dates.ts'
+import { type Kitchen } from '../lib/foodKitchen.ts'
+import { FoodPlate } from './FoodArt.tsx'
+import { RecipeEditor, SlotEditor } from './FoodPlanEditor.tsx'
+import { Batches, Supplements } from './FoodKitchen.tsx'
+import { FoodShopping } from './FoodShopping.tsx'
+import './foodPlanning.css'
 
-// The catalogue is needed to price a recipe and to build the grocery list.
+const short = (date: string) => formatDate(date, { day: 'numeric', month: 'short' })
 function useCatalogue() {
-  const [foods, setFoods] = useState<Food[]>([])
+  const [catalogue, load] = useState<Food[]>(popular)
+  const [failed, error] = useState(false)
+  const [request, requestAgain] = useState(0)
   useEffect(() => {
-    let alive = true
+    let live = true
     loadCatalogue()
-      .then((list) => {
-        if (alive) setFoods(list)
+      .then((foods) => {
+        if (live) load(foods)
       })
-      .catch(() => undefined)
+      .catch(() => {
+        if (live) error(true)
+      })
     return () => {
-      alive = false
+      live = false
     }
-  }, [])
-  return foods
-}
-
-function byCodeMap(diet: Food[], catalogue: Food[]) {
-  const map = new Map<string, Food>()
-  for (const f of catalogue) map.set(f.code, f)
-  for (const f of diet) map.set(f.code, f)
-  return map
-}
-
-function useMealPlan() {
-  const { data, update, sample, toast } = useApp()
-  const plan = data.life?.mealPlan ?? freshMealPlan()
-  const mutate = (fn: (p: typeof plan) => typeof plan) => {
-    if (sample) return toast('Sample space is read-only.')
-    update((d) =>
-      d.life ? { ...d, life: { ...d.life, mealPlan: fn(d.life.mealPlan ?? freshMealPlan()) } } : d,
-    )
+  }, [request])
+  return {
+    catalogue,
+    failed,
+    retry: () => {
+      error(false)
+      requestAgain((n) => n + 1)
+    },
   }
-  return { plan, mutate }
 }
+export function useGrocerySummary(days: string[]) {
+  const { data } = useApp()
+  const { catalogue } = useCatalogue()
+  const menu = useMemo(() => menuFor(catalogue, data.diet), [catalogue, data.diet.foods])
+  return shopping(data.life?.mealPlan ?? freshMealPlan(), days, menu)
+}
+type Commit = (next: MealPlan | undefined, message: string) => boolean
+type PlanningProps = { menu: Map<string, Food>; catalogue: Food[]; plan: MealPlan; commit: Commit }
 
-// -------------------------------------------------------------- recipes ---
-export function RecipesCard() {
-  const { plan, mutate } = useMealPlan()
-  const { data, toast, sample } = useApp()
-  const catalogue = useCatalogue()
-  const byCode = useMemo(() => byCodeMap(data.diet.foods, catalogue), [data.diet.foods, catalogue])
-  const [open, setOpen] = useState<string>('')
-
-  function remove(r: Recipe) {
-    mutate((p) => ({
-      ...p,
-      recipes: p.recipes.filter((x) => x.id !== r.id),
-      plan: p.plan.map((d) => ({ ...d, slots: d.slots.filter((s) => s.recipeId !== r.id) })),
-    }))
-    toast('Recipe removed')
-  }
-
+function PlanCalendar({ day, choose, plan }: { day: string; choose: (d: string) => void; plan: MealPlan }) {
+  const { today } = useApp()
+  const week = weekDays(day)
+  const counts = new Map<string, number>()
+  for (const date of plan.plan) counts.set(date.day, (counts.get(date.day) ?? 0) + date.slots.length)
   return (
-    <section className="card recipes-card">
+    <div className="db-plan-calendar">
+      <div className="db-calendar-title">
+        <IconButton
+          label="Previous plan week"
+          className="outlined"
+          disabled={!validFoodDay(offset(day, -7))}
+          onClick={() => choose(offset(day, -7))}
+        >
+          <ChevronLeft size={17} />
+        </IconButton>
+        <h2>
+          {short(week[0])} – {short(week[6])}, {week[6].slice(0, 4)}
+        </h2>
+        <IconButton
+          label="Next plan week"
+          className="outlined"
+          disabled={!validFoodDay(offset(day, 7))}
+          onClick={() => choose(offset(day, 7))}
+        >
+          <ChevronRight size={17} />
+        </IconButton>
+        <Button tone="text" onClick={() => choose(today)}>
+          Today
+        </Button>
+        <label className="db-date-jump">
+          <CalendarDays size={17} aria-hidden />
+          Pick date
+          <input
+            type="date"
+            value={day}
+            aria-label="Planning date"
+            min="2000-01-01"
+            max="2099-12-31"
+            onChange={(e) => {
+              if (validFoodDay(e.target.value)) choose(e.target.value)
+            }}
+          />
+        </label>
+      </div>
+      <div className="db-week-strip" role="group" aria-label="Plan days">
+        {week.map((d) => (
+          <button
+            key={d}
+            type="button"
+            disabled={!validFoodDay(d)}
+            aria-pressed={d === day}
+            onClick={() => choose(d)}
+          >
+            <span>{formatDate(d, { weekday: 'short' })}</span>
+            <strong>{Number(d.slice(-2))}</strong>
+            <span className="db-week-description">
+              {formatDate(d, { month: 'long', year: 'numeric' })}, {counts.get(d) ?? 0} planned
+            </span>
+            <span className={'db-plan-count' + (counts.has(d) ? ' filled' : '')} aria-hidden>
+              {counts.get(d) ?? '–'}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+function PlannedMeals({ plan, menu, catalogue, day, commit }: PlanningProps & { day: string }) {
+  const { today, data, toast, update } = useApp()
+  const slots = plannedOn(plan, day)
+  const [edit, select] = useState<ReturnType<typeof plannedOn>[number] | 'new'>()
+  const [error, warn] = useState('')
+  const [copyTo, choose] = useState(offset(day, 1))
+  function save(slot: PlanSlot) {
+    const revised =
+      edit && edit !== 'new'
+        ? reviseSlot(plan, edit.row, edit.index, edit.slot, slot)
+        : addToPlan(plan, day, [slot])
+    return commit(revised, 'Meal plan updated')
+  }
+  function copy() {
+    const next = addToPlan(
+      plan,
+      copyTo,
+      slots.map((c) => c.slot),
+    )
+    if (copyTo === day || !commit(next, 'Added plan to ' + short(copyTo)))
+      return warn('Choose a different day with room for all items. Nothing was copied.')
+    warn('')
+  }
+  function log(slot: PlanSlot) {
+    const recipe = plan.recipes.find((r) => r.id === slot.recipeId)
+    const id = newId()
+    const result = logPlanned(data.diet, day, slot, recipe, menu, id)
+    if (day > today || !result) return warn('Check the date, ingredients and portion before logging.')
+    update((d) => {
+      const next = logPlanned(d.diet, day, slot, recipe, menu, id)
+      return next ? { ...d, diet: next.diet } : d
+    })
+    toast('Saved to ' + slot.meal, () => update((d) => ({ ...d, diet: undoMeal(d.diet, result.entry) })))
+    warn('')
+  }
+  return (
+    <section className="card db-planned">
+      <CardTitle
+        icon={ClipboardList}
+        tone="green"
+        title={'Meal plan · ' + short(day)}
+        aside={<small>{slots.length} / 12</small>}
+      />
+      {!slots.length && (
+        <div className="db-plan-empty">
+          <FoodPlate
+            foods={popular.filter((f) => ['171844', 'tadka', '171284'].includes(f.code))}
+            decorative
+          />
+          <div>
+            <h3>What sounds good?</h3>
+            <p>Choose a food or combine ingredients in Recipes. Add it to the diary when you eat.</p>
+          </div>
+        </div>
+      )}
+      {day > today && <p className="hint">You can plan ahead. Logging opens on {short(day)}.</p>}
+      {slots.map(({ slot, row, index }) => {
+        const result = describeSlot(plan, day, slot, menu)
+        const editing = edit && edit !== 'new' && edit.slot === slot
+        return (
+          <div className="db-planned-item" key={row + '-' + index}>
+            <div className="db-food-heading">
+              {result && <FoodPlate foods={result.ingredients} />}
+              <div>
+                <small>{slot.meal}</small>
+                <h3>{result?.food.name ?? 'Unavailable source'}</h3>
+                {result ? (
+                  <p className="hint">
+                    {slot.recipeId ? (slot.portions ?? 1) + ' × portion · ' : ''}
+                    {precision(result.entry.grams, 4)} g ·{' '}
+                    {labelNut(scale(result.food.nut, result.entry.grams), 'kcal')}
+                  </p>
+                ) : (
+                  <p className="hint">Review the ingredients or choose a replacement.</p>
+                )}
+              </div>
+            </div>
+            <div className="db-actions">
+              {day <= today && (
+                <Button tone="soft" disabled={!result} onClick={() => log(slot)}>
+                  Log it
+                </Button>
+              )}
+              <Button
+                tone="text"
+                aria-pressed={!!editing}
+                onClick={() => select(editing ? undefined : { slot, row, index })}
+              >
+                <Pencil size={15} />
+                Edit
+              </Button>
+              <Button
+                tone="text"
+                onClick={() => {
+                  if (commit(reviseSlot(plan, row, index, slot), 'Planned item removed')) select(undefined)
+                }}
+              >
+                <X size={15} />
+                Remove
+              </Button>
+            </div>
+            {editing && (
+              <SlotEditor
+                catalogue={catalogue}
+                menu={menu}
+                recipes={plan.recipes}
+                initial={slot}
+                cancel={() => select(undefined)}
+                save={save}
+              />
+            )}
+          </div>
+        )
+      })}
+      {edit === 'new' ? (
+        <SlotEditor
+          menu={menu}
+          catalogue={catalogue}
+          recipes={plan.recipes}
+          cancel={() => select(undefined)}
+          save={save}
+        />
+      ) : (
+        <div className="db-actions">
+          <Button disabled={slots.length >= 12} onClick={() => select('new')}>
+            <Plus size={16} />
+            Plan a meal
+          </Button>
+        </div>
+      )}
+      {!!slots.length && (
+        <details>
+          <summary>Repeat this plan</summary>
+          <div className="form">
+            <label>
+              Copy to date
+              <input
+                type="date"
+                min="2000-01-01"
+                max="2099-12-31"
+                value={copyTo}
+                onChange={(e) => choose(e.target.value)}
+              />
+            </label>
+            <p className="hint">
+              Adds {slots.length} planned {slots.length === 1 ? 'item' : 'items'} alongside existing plans. No
+              diary entries are copied.
+            </p>
+            <Button tone="outline" onClick={copy} disabled={!validFoodDay(copyTo) || copyTo === day}>
+              <Copy size={16} />
+              Copy plan
+            </Button>
+          </div>
+        </details>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  )
+}
+
+function Recipes({ plan, day, menu, catalogue, commit }: PlanningProps & { day: string }) {
+  const [draft, edit] = useState<Recipe | 'new'>()
+  const [search, look] = useState('')
+  const [page, move] = useState(0)
+  const [planId, planDish] = useState('')
+  const [issue, warn] = useState('')
+  const list = plan.recipes
+    .filter((r) => r.name.toLowerCase().includes(search.trim().toLowerCase()))
+    .reverse()
+  const index = Math.max(0, Math.min(page, Math.ceil(list.length / 5) - 1))
+  const prior = draft && draft !== 'new' ? draft : undefined
+  function save(recipe: Recipe) {
+    const result = commit(putRecipe(plan, recipe, menu, prior), prior ? 'Dish updated' : 'Saved to Recipes')
+    if (result) {
+      look('')
+      move(0)
+      planDish('')
+      warn('')
+    }
+    return result
+  }
+  return (
+    <section className="card db-recipes">
       <CardTitle
         icon={ChefHat}
         tone="orange"
         title="Recipes"
         aside={
-          <Button tone="pale" className="small" onClick={() => setOpen('new')}>
-            <Plus size={15} /> New recipe
-          </Button>
+          <small>
+            {plan.recipes.length} {plan.recipes.length === 1 ? 'dish' : 'dishes'}
+          </small>
         }
       />
-      {!plan.recipes.length ? (
-        <p className="subtle">
-          A recipe stores its ingredients, its cooked weight and how many portions it makes, so one portion is
-          a real amount of food rather than a guess.
-        </p>
-      ) : (
-        <ul className="recipe-list">
-          {plan.recipes.map((r) => {
-            const { nut, partial } = recipePreview(r, byCode)
-            const portion = portionGrams(r)
-            return (
-              <li key={r.id}>
-                <button className="recipe-open" onClick={() => setOpen(r.id)}>
-                  <strong>{r.name}</strong>
-                  <small>
-                    {r.portions} portion{r.portions === 1 ? '' : 's'} · {precision(portion, 0)} g each
-                    {r.cookedGrams ? ` · cooked from ${precision(r.rawGrams, 0)} g raw` : ''} ·{' '}
-                    {nut ? `${precision(scale(nut, portion).kcal, 0)} kcal a portion` : 'energy unknown'}
-                  </small>
-                  {partial.size > 0 && (
-                    <small className="hint">
-                      Some nutrients are not in the source data and stay unlisted.
-                    </small>
-                  )}
-                </button>
-                {!sample && (
-                  <button aria-label={`Remove ${r.name}`} onClick={() => remove(r)}>
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+      {!draft && (
+        <div className="db-actions">
+          <Button
+            tone="soft"
+            onClick={() => {
+              edit('new')
+              planDish('')
+            }}
+          >
+            <Plus size={16} />
+            New recipe
+          </Button>
+        </div>
       )}
-      {open && (
-        <RecipeSheet
-          recipeId={open === 'new' ? undefined : open}
-          recipes={plan.recipes}
-          byCode={byCode}
-          onClose={() => setOpen('')}
-          onSave={(recipe) => {
-            mutate((p) => ({
-              ...p,
-              recipes: p.recipes.some((r) => r.id === recipe.id)
-                ? p.recipes.map((r) => (r.id === recipe.id ? recipe : r))
-                : [...p.recipes, recipe],
-            }))
-            setOpen('')
-            toast('Recipe saved')
-          }}
+      {draft ? (
+        <RecipeEditor
+          catalogue={catalogue}
+          menu={menu}
+          current={prior}
+          save={save}
+          cancel={() => edit(undefined)}
         />
-      )}
-    </section>
-  )
-}
-
-function RecipeSheet({
-  recipeId,
-  recipes,
-  byCode,
-  onClose,
-  onSave,
-}: {
-  recipeId?: string
-  recipes: Recipe[]
-  byCode: Map<string, Food>
-  onClose: () => void
-  onSave: (r: Recipe) => void
-}) {
-  const { today } = useApp()
-  const existing = recipes.find((r) => r.id === recipeId)
-  const [name, setName] = useState(existing?.name ?? '')
-  const [parts, setParts] = useState(existing?.parts ?? [])
-  const [cooked, setCooked] = useState(existing?.cookedGrams ? String(existing.cookedGrams) : '')
-  const [portions, setPortions] = useState(String(existing?.portions ?? 2))
-  const [query, setQuery] = useState('')
-  const [error, setError] = useState('')
-  const rawGrams = parts.reduce((n, p) => n + p.grams, 0)
-  const candidates = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return [] as Food[]
-    return [...byCode.values()].filter((f) => f.group >= 0 && f.name.toLowerCase().includes(q)).slice(0, 6)
-  }, [query, byCode])
-  const draft: Recipe | undefined =
-    parts.length > 0 && name.trim()
-      ? {
-          id: existing?.id ?? 'tmp',
-          name: name.trim().slice(0, 120),
-          parts,
-          rawGrams,
-          ...(Number(cooked) > 0 ? { cookedGrams: Number(cooked) } : {}),
-          portions: Math.max(1, Math.min(40, Math.round(Number(portions) || 1))),
-          created: existing?.created ?? today,
-        }
-      : undefined
-  const preview = draft ? recipePreview(draft, byCode) : undefined
-
-  function save() {
-    if (!draft) return setError('Add a name and at least one ingredient.')
-    if (parts.some((p) => !(p.grams > 0 && p.grams <= 5000)))
-      return setError('Each ingredient needs a weight in grams.')
-    onSave({ ...draft, id: existing?.id ?? newId(), created: existing?.created ?? today })
-  }
-
-  return (
-    <Sheet title={existing ? 'Edit recipe' : 'New recipe'} className="recipe-sheet">
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          save()
-        }}
-      >
-        <label>
-          Recipe name
-          <input
-            value={name}
-            maxLength={120}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Dal tadka"
-            required
-          />
-        </label>
-        <label>
-          Add an ingredient
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search the offline library, e.g. lentils"
-            aria-label="Search ingredients"
-          />
-        </label>
-        {candidates.length > 0 && (
-          <ul className="ingredient-options">
-            {candidates.map((f) => (
-              <li key={f.code}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setParts([...parts, { code: f.code, grams: 100 }])
-                    setQuery('')
-                  }}
-                >
-                  {f.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {parts.length > 0 && (
-          <fieldset className="recipe-parts">
-            <legend>Ingredients and grams</legend>
-            {parts.map((p, i) => (
-              <div className="row" key={i}>
-                <span>{byCode.get(p.code)?.name ?? p.code}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={5000}
-                  aria-label={`${byCode.get(p.code)?.name ?? p.code} grams`}
-                  value={p.grams}
-                  onChange={(e) =>
-                    setParts(parts.map((x, j) => (j === i ? { ...x, grams: Number(e.target.value) } : x)))
-                  }
-                />
-                <button
-                  type="button"
-                  aria-label={`Remove ${byCode.get(p.code)?.name ?? p.code}`}
-                  onClick={() => setParts(parts.filter((_, j) => j !== i))}
-                >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
-            <p className="fine-note">Raw total: {precision(rawGrams, 0)} g</p>
-          </fieldset>
-        )}
-        <label>
-          Cooked weight in grams (optional)
-          <input
-            type="number"
-            min={1}
-            max={50000}
-            inputMode="numeric"
-            value={cooked}
-            placeholder={rawGrams ? String(precision(rawGrams, 0)) : 'e.g. 900'}
-            onChange={(e) => setCooked(e.target.value)}
-          />
-        </label>
+      ) : !plan.recipes.length ? (
         <p className="hint">
-          Water boils off and rice swells, so the cooked dish rarely weighs what the raw ingredients did.
-          Leaving this blank means the cooked weight is the raw weight, and the screen says so.
+          Save the ingredient weights and cooked yield here to plan by portion. Recipes saved from a meal are
+          also available under Mine in the diary.
         </p>
-        <label>
-          Portions the cooked dish makes
-          <input
-            type="number"
-            min={1}
-            max={40}
-            inputMode="numeric"
-            value={portions}
-            onChange={(e) => setPortions(e.target.value)}
-          />
-        </label>
-        {draft && preview && (
-          <div className="nutrition-box">
-            <div className="spread">
-              <span>One portion</span>
-              <strong>
-                {precision(portionGrams(draft), 0)} g ·{' '}
-                {preview.nut
-                  ? precision(scale(preview.nut, portionGrams(draft)).kcal, 0) + ' kcal'
-                  : 'Check ingredients'}
-              </strong>
-            </div>
-            <small>
-              Cooked yield{' '}
-              {draft.cookedGrams
-                ? `${precision(draft.cookedGrams, 0)} g from ${precision(draft.rawGrams, 0)} g raw`
-                : 'same as raw (no cooked weight entered)'}
-            </small>
-            {preview.partial.size > 0 && (
-              <p className="hint">Nutrients missing from the source data stay unlisted.</p>
-            )}
-          </div>
-        )}
-        {!byCode.size && <p className="hint">The offline food library is still loading.</p>}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="form-footer">
-          <Button tone="text" type="button" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit">Save recipe</Button>
-        </div>
-      </form>
-    </Sheet>
-  )
-}
-
-// ----------------------------------------------------------------- plan ---
-export function MealPlanCard({ day }: { day: string }) {
-  const { plan, mutate } = useMealPlan()
-  const { data, update, open, toast, sample } = useApp()
-  const catalogue = useCatalogue()
-  const byCode = useMemo(() => byCodeMap(data.diet.foods, catalogue), [data.diet.foods, catalogue])
-  const dayPlan = plan.plan.find((d) => d.day === day)
-  const [slotMeal, setSlotMeal] = useState<Meal>('Breakfast')
-  const [pickRecipe, setPickRecipe] = useState('')
-
-  function addSlot() {
-    if (!pickRecipe) return
-    const slot: PlanSlot = { meal: slotMeal, recipeId: pickRecipe, portions: 1 }
-    mutate((p) => {
-      const others = p.plan.filter((d) => d.day !== day)
-      const current = p.plan.find((d) => d.day === day) ?? { day, slots: [] }
-      return { ...p, plan: [...others, { day, slots: [...current.slots, slot] }] }
-    })
-  }
-
-  function logSlot(slot: PlanSlot) {
-    if (sample) return
-    const recipe = plan.recipes.find((r) => r.id === slot.recipeId)
-    const id = newId()
-    const logged = logPlanned(data.diet, day, slot, recipe, byCode, id)
-    if (!logged) return toast('Check the food, ingredients and weight before logging.')
-    update((d) => {
-      const next = logPlanned(d.diet, day, slot, recipe, byCode, id)
-      return next ? { ...d, diet: next.diet } : d
-    })
-    toast('Logged ' + logged.food.name, () =>
-      update((d) => ({ ...d, diet: { ...d.diet, entries: d.diet.entries.filter((e) => e.id !== id) } })),
-    )
-  }
-
-  return (
-    <section className="card meal-plan-card">
-      <CardTitle
-        icon={BookOpen}
-        tone="green"
-        title={`Meal plan · ${formatDate(day, { month: 'short', day: 'numeric' })}`}
-      />
-      {dayPlan?.slots.length ? (
-        <ul className="plan-slots">
-          {dayPlan.slots.map((s, i) => {
-            const recipe = s.recipeId ? plan.recipes.find((r) => r.id === s.recipeId) : undefined
-            const portions = Math.max(1, s.portions ?? 1)
-            return (
-              <li key={i}>
-                <span>
-                  <strong>{s.meal}</strong> ·{' '}
-                  {recipe
-                    ? `${recipe.name}${portions > 1 ? ` × ${portions}` : ''}`
-                    : (byCode.get(s.code ?? '')?.name ?? 'Food')}
-                </span>
-                {!sample && (
-                  <span className="row">
-                    <button className="link small" onClick={() => logSlot(s)}>
-                      Log it
-                    </button>
-                    <button
-                      aria-label="Remove planned meal"
-                      onClick={() =>
-                        mutate((p) => ({
-                          ...p,
-                          plan: p.plan
-                            .map((d) =>
-                              d.day === day ? { ...d, slots: d.slots.filter((_, j) => j !== i) } : d,
-                            )
-                            .filter((d) => d.slots.length),
-                        }))
-                      }
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </span>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="subtle">Nothing planned for this day yet. Pick a recipe and a meal to plan it.</p>
-      )}
-      {!sample && (
-        <div className="row plan-add">
-          <select
-            aria-label="Meal for the planned dish"
-            value={slotMeal}
-            onChange={(e) => setSlotMeal(e.target.value as Meal)}
-          >
-            {meals.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Recipe to plan"
-            value={pickRecipe}
-            onChange={(e) => setPickRecipe(e.target.value)}
-          >
-            <option value="">Choose a recipe…</option>
-            {plan.recipes.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <Button tone="pale" className="small" onClick={addSlot} disabled={!pickRecipe}>
-            <Plus size={15} /> Plan it
-          </Button>
-          <button className="link small" onClick={() => open({ kind: 'food', day })}>
-            Or add food
-          </button>
-        </div>
-      )}
-    </section>
-  )
-}
-
-export function useGrocerySummary(days: string[]) {
-  const { data } = useApp()
-  const catalogue = useCatalogue()
-  const byCode = useMemo(() => byCodeMap(data.diet.foods, catalogue), [data.diet.foods, catalogue])
-  const plan = data.life?.mealPlan ?? freshMealPlan()
-  const dayset = new Set(days)
-  const planned = plan.plan.filter((d) => dayset.has(d.day))
-  return { items: groceryList(planned as MealPlanDay[], plan.recipes, byCode), plan }
-}
-
-export function GroceryListCard({ days }: { days: string[] }) {
-  const { items } = useGrocerySummary(days)
-  return (
-    <section className="card grocery-card">
-      <CardTitle icon={ListChecks} tone="orange" title="Grocery list" />
-      {!items.length ? (
-        <p className="subtle">Plan a meal to build a grocery list from its ingredients.</p>
       ) : (
         <>
-          <ul className="grocery-list">
-            {items.map((i) => (
-              <li key={i.code}>
-                <label>
-                  <input type="checkbox" />
-                  <span>{i.name}</span>
-                </label>
-                <small>
-                  {precision(i.grams, 0)} g{i.from.includes('recipe') ? ' · from recipes' : ''}
-                </small>
-              </li>
-            ))}
-          </ul>
-          <p className="hint small">
-            Quantities come from the ingredients of the planned recipes between{' '}
-            {formatDate(days[0], { month: 'short', day: 'numeric' })} and{' '}
-            {formatDate(days[days.length - 1], { month: 'short', day: 'numeric' })}. Yields are estimates; buy
-            to the nearest packet.
-          </p>
+          {plan.recipes.length > 5 && (
+            <label className="form">
+              Filter recipes
+              <input
+                type="search"
+                maxLength={120}
+                value={search}
+                onChange={(e) => {
+                  look(e.target.value)
+                  move(0)
+                }}
+              />
+            </label>
+          )}
+          {!list.length && <p className="hint">No saved recipes match this name.</p>}
+          {list.slice(index * 5, index * 5 + 5).map((r) => {
+            const food = recipeAsFood(r, menu)
+            const used = recipeInUse(plan, r.id)
+            return (
+              <div className="db-planned-item" key={r.id}>
+                <div className="db-food-heading">
+                  <FoodPlate foods={r.parts.flatMap((p) => menu.get(p.code) ?? [])} />
+                  <div>
+                    <h3>{r.name}</h3>
+                    <p className="hint">
+                      {cookedGrams(r)} g total · {r.portions} portion{r.portions === 1 ? '' : 's'}
+                    </p>
+                    <strong>
+                      {food
+                        ? precision(portionGrams(r), 3) +
+                          ' g · ' +
+                          labelNut(scale(food.nut, portionGrams(r)), 'kcal') +
+                          ' each'
+                        : 'Check missing ingredients or yield'}
+                    </strong>
+                  </div>
+                </div>
+                <div className="db-actions">
+                  <Button
+                    tone="soft"
+                    aria-pressed={r.id === planId}
+                    disabled={!food}
+                    onClick={() => planDish(r.id === planId ? '' : r.id)}
+                  >
+                    Plan this dish
+                  </Button>
+                  <Button tone="text" onClick={() => edit(r)}>
+                    Edit recipe
+                  </Button>
+                  {!used && (
+                    <DeleteControl
+                      label="Remove dish"
+                      onDelete={() => {
+                        commit(
+                          { ...plan, recipes: plan.recipes.filter((item) => item.id !== r.id) },
+                          'Recipe removed',
+                        )
+                        planDish('')
+                      }}
+                    />
+                  )}
+                </div>
+                {used && (
+                  <p className="hint">Remove this dish from planned meals before deleting the recipe.</p>
+                )}
+                {r.id === planId && (
+                  <div>
+                    <p className="hint">Adding to {short(day)}</p>
+                    <SlotEditor
+                      key={day}
+                      menu={menu}
+                      catalogue={catalogue}
+                      recipes={plan.recipes}
+                      preset={r.id}
+                      cancel={() => planDish('')}
+                      save={(slot) => {
+                        const done = commit(addToPlan(plan, day, [slot]), 'Planned for ' + short(day))
+                        warn(done ? '' : 'The selected date is full. Choose another day.')
+                        return done
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {list.length > 5 && (
+            <div className="db-food-pager">
+              <Button tone="text" disabled={index === 0} onClick={() => move(index - 1)}>
+                Back
+              </Button>
+              <span>
+                {index + 1} / {Math.ceil(list.length / 5)}
+              </span>
+              <Button tone="text" disabled={(index + 1) * 5 >= list.length} onClick={() => move(index + 1)}>
+                More
+              </Button>
+            </div>
+          )}
         </>
       )}
+      {issue && <p role="alert">{issue}</p>}
     </section>
+  )
+}
+export default function MealPlanner({
+  day,
+  choose,
+  kitchen,
+  setKitchen,
+}: {
+  day: string
+  choose: (day: string) => void
+  kitchen: Kitchen
+  setKitchen: (kitchen: Kitchen) => void
+}) {
+  const { data, update, toast } = useApp()
+  const { catalogue, failed, retry } = useCatalogue()
+  const menu = useMemo(() => menuFor(catalogue, data.diet), [catalogue, data.diet.foods])
+  const plan = data.life?.mealPlan
+  if (!plan)
+    return <p role="alert">Your planner could not load. Open a current journal to edit your meals.</p>
+  const commit: Commit = (next, message) => {
+    const change = planWrite(plan, next)
+    if (!change) {
+      toast('No change saved. Check the day and quantities.')
+      return false
+    }
+    update(change.apply)
+    toast(message, () => update(change.undo))
+    return true
+  }
+  const info = { plan, menu, catalogue, commit, day }
+  return (
+    <div className="db-planning">
+      <PlanCalendar day={day} choose={choose} plan={plan} />
+      {failed ? (
+        <p className="hint" role="alert">
+          Only recent, saved and common foods are available.{' '}
+          <Button tone="text" onClick={retry}>
+            Retry offline library
+          </Button>
+        </p>
+      ) : (
+        catalogue === popular && (
+          <p className="hint" role="status">
+            Opening the local food library…
+          </p>
+        )
+      )}
+      <div className="page-grid">
+        <div className="stack">
+          <PlannedMeals {...info} key={day} />
+          <Recipes {...info} />
+          <Batches
+            recipes={plan.recipes}
+            menu={menu}
+            batches={kitchen.batches}
+            change={(batches) => setKitchen({ ...kitchen, batches })}
+          />
+        </div>
+        <div className="stack">
+          <FoodShopping
+            day={day}
+            plan={plan}
+            commit={commit}
+            menu={menu}
+            pantry={kitchen.pantry}
+            change={(pantry) => setKitchen({ ...kitchen, pantry })}
+          />
+          <Supplements
+            supplies={kitchen.supplies}
+            change={(supplies) => setKitchen({ ...kitchen, supplies })}
+          />
+          <section className="card db-planning-note">
+            <CardTitle icon={BookOpen} title="What stays saved" tone="green" />
+            <p className="hint">
+              Plans, recipes, shopping checks and logged servings stay in this journal. Pantry amounts, batch
+              balances and supplement labels clear when you leave Food or reload the app.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Check,
@@ -15,10 +15,9 @@ import {
   Utensils,
 } from 'lucide-react'
 import { useApp, type Panel } from '../lib/context.tsx'
-import { GroceryListCard, MealPlanCard, RecipesCard } from './MealPlanning.tsx'
+import { freshKitchen } from '../lib/foodKitchen.ts'
 import { WaterGoalCard } from './FoodWater.tsx'
 import { FavouritesCard } from './Favourites.tsx'
-import { weekDays } from '../lib/maintenance.ts'
 import {
   Button,
   CardTitle,
@@ -82,6 +81,16 @@ import {
 } from '../lib/foodChanges.ts'
 import './foodDiary.css'
 
+const MealPlanner = lazy(() =>
+  import('./MealPlanning.tsx').catch(() => ({
+    default: () => (
+      <p className="card" role="alert">
+        The planner could not open. Your journal is unchanged. Close and reopen Daybloom to reload the local
+        app files.
+      </p>
+    ),
+  })),
+)
 const mealIcons = { Breakfast: Croissant, Lunch: Sun, Dinner: Moon, Snack: Coffee }
 const tints = { Breakfast: 'orange', Lunch: 'green', Dinner: 'purple', Snack: 'coral' }
 const views = [
@@ -185,6 +194,8 @@ export function FoodPage() {
   const result = diary(diet, day)
   const [sources, setSources] = useState(false)
   const [view, selectView] = useState<(typeof views)[number][0]>('diary')
+  const [planDate, selectDate] = useState('')
+  const [kitchen, setKitchen] = useState(freshKitchen)
   function pick(d: string) {
     setDay(d === today ? '' : d)
     selectView('diary')
@@ -201,21 +212,31 @@ export function FoodPage() {
           Add food
         </Button>
       </header>
-      <div className="toolbar spread">
-        <DateSwitch value={day} onChange={(d) => setDay(d === today ? '' : d)} />
-        <LinkButton onClick={() => navigate('health')}>Health</LinkButton>
-      </div>
+      {view !== 'plan' && (
+        <div className="toolbar spread">
+          <DateSwitch
+            value={day}
+            onChange={(d) => {
+              setDay(d === today ? '' : d)
+              selectDate('')
+            }}
+          />
+          <LinkButton onClick={() => navigate('health')}>Health</LinkButton>
+        </div>
+      )}
       <div className="db-diary-views">
         <Segments label="Food diary view" values={views} value={view} onChange={selectView} />
       </div>
       {view === 'plan' ? (
-        <div className="page-grid">
-          <div className="stack">
-            <MealPlanCard day={day} />
-            <RecipesCard />
-          </div>
-          <GroceryListCard days={weekDays(day)} />
-        </div>
+        <Suspense
+          fallback={
+            <p className="card" role="status">
+              Opening your meal plan…
+            </p>
+          }
+        >
+          <MealPlanner day={planDate || day} choose={selectDate} kitchen={kitchen} setKitchen={setKitchen} />
+        </Suspense>
       ) : view === 'report' ? (
         <FoodReport day={day} pick={pick} />
       ) : (
