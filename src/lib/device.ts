@@ -1,3 +1,4 @@
+import { healthPermissionFacts } from './privacyFacts.ts'
 import { validUsage } from './records.ts'
 import type { Data, Usage } from './model.ts'
 import { localDate, dateOf, offset } from './dates.ts'
@@ -8,8 +9,9 @@ interface Device {
   settings(): void
   queryUsage(): void
   healthSupported(): boolean
-  healthPermissions?(): string[]
+  healthPermissions?(): string | string[]
   importHealth(date: string): void
+  importHealthFor?(date: string, requestId: string): void
   healthSettings(): void
   icon(pkg: string): string
   notifications(): boolean
@@ -19,7 +21,7 @@ interface Device {
   limitWatch?(payload: string): void
   // What this phone can actually do about a limit rule. Absent means unknown,
   // which is treated as warnings only.
-  limitSupport?(): { block?: boolean; nudge?: boolean }
+  limitSupport?(): string | { block?: boolean; nudge?: boolean }
   privateMode?(active: boolean): void
   saveFile(json: string): void
   saveTally?(csv: string): void
@@ -32,19 +34,35 @@ declare global {
   }
 }
 export const device = typeof window === 'undefined' ? undefined : window.Daybloom
-export function limitSupport(): { block: boolean; nudge: boolean } {
+// Android @JavascriptInterface transports structured answers as JSON strings.
+// Also accept object answers from browser wrappers. A failed read grants nothing.
+function bridgeValue(read: () => unknown): unknown {
   try {
-    const answer = device?.limitSupport?.()
-    return { block: answer?.block === true, nudge: answer?.nudge !== false && !!device }
+    const raw = read()
+    return typeof raw === 'string' && raw.length <= 4096 ? JSON.parse(raw) : raw
   } catch {
-    return { block: false, nudge: false }
+    return undefined
   }
 }
-export const healthSupported = device?.healthSupported?.() === true
-// Real, platform-reported permission list. Undefined means the bridge could not
-// answer, which is different from "no permissions granted".
+
+export function limitSupport(): { block: boolean; nudge: boolean } {
+  const answer = bridgeValue(() => device?.limitSupport?.())
+  if (!answer || typeof answer !== 'object') return { block: false, nudge: false }
+  return {
+    block: 'block' in answer && answer.block === true,
+    nudge: 'nudge' in answer && answer.nudge === true,
+  }
+}
+
+const readable = new Set(healthPermissionFacts.map((p) => p.id.slice(5)))
+export function grantedHealth(): string[] | undefined {
+  const answer = bridgeValue(() => device?.healthPermissions?.())
+  if (!Array.isArray(answer)) return undefined
+  return [...new Set(answer.filter((key): key is string => typeof key === 'string' && readable.has(key)))]
+}
+export const healthSupported = bridgeValue(() => device?.healthSupported?.()) === true
 export const healthConnect = device?.healthPermissions
-  ? { permissions: () => { try { return device!.healthPermissions!() || [] } catch { return [] } } }
+  ? { permissions: () => grantedHealth() ?? [] }
   : undefined
 export function access(): Access {
   if (!device) return 'web'

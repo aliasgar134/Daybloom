@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
             }catch(IOException|JSONException|RuntimeException failure){dispatch("importFile","{\"error\":\"unreadable\"}");}
         });
     }
-    private String healthDay;
+    private String healthDay, healthTicket;
     private WebView web;
     private ActivityReader reader;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -161,8 +161,15 @@ public final class MainActivity extends Activity {
                 if(selectedFile!=null)selectedFile.onReceiveValue(null);
                 selectedFile=callback;
                 try {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json"),IMPORT);
+                    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json");
+                    for (String type : params.getAcceptTypes()) {
+                        if ("text/csv".equalsIgnoreCase(type) || ".csv".equalsIgnoreCase(type)) {
+                            picker.setType("text/*").putExtra(Intent.EXTRA_MIME_TYPES,
+                                new String[]{"text/csv", "text/comma-separated-values", "text/plain"});
+                        }
+                    }
+                    startActivityForResult(picker, IMPORT);
                 }catch(RuntimeException e){
                     selectedFile=null;
                     callback.onReceiveValue(null);
@@ -263,25 +270,46 @@ public final class MainActivity extends Activity {
     private boolean healthAvailable(){
         return Build.VERSION.SDK_INT>=34 && HealthReader.available(this);
     }
-    private void requestHealth(String date){
-        if(!healthAvailable()||healthDay!=null||date==null||!date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")){
-            dispatch("health","{\"error\":\"unavailable\"}");
+    // Devices reviews are request-scoped. The existing single check-in flow
+    // must never accept a response sent to a previous screen.
+    private void deliverHealth(String day, String ticket, String result) {
+        if (ticket == null) {
+            dispatch("health", result);
             return;
         }
-        healthDay=date;
-        try{
-            if(HealthReader.hasAccess(this))readHealth();
-            else requestPermissions(HealthReader.permissions(),HEALTH);
-        }catch(RuntimeException e){
-            healthDay=null;
-            dispatch("health","{\"error\":\"unavailable\"}");
+        try {
+            JSONObject reply = new JSONObject(result).put("requestId", ticket);
+            if (!reply.has("date")) reply.put("date", day);
+            dispatch("healthReview", reply.toString());
+        } catch (JSONException invalid) {
+            dispatch("healthReview", "{\"error\":\"unavailable\"}");
         }
     }
-    private void readHealth(){
-        if(healthDay==null||!healthAvailable())return;
-        String date=healthDay;
-        healthDay=null;
-        HealthReader.read(this,date,result->dispatch("health",result));
+    private void requestHealth(String date, String ticket) {
+        if (date == null || !date.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) return;
+        if (!healthAvailable() || healthDay != null) {
+            deliverHealth(date, ticket, "{\"error\":\"unavailable\"}");
+            return;
+        }
+        healthDay = date;
+        healthTicket = ticket;
+        try {
+            if (HealthReader.hasAccess(this)) readHealth();
+            else requestPermissions(HealthReader.permissions(), HEALTH);
+        } catch (RuntimeException e) {
+            healthDay = healthTicket = null;
+            deliverHealth(date, ticket, "{\"error\":\"unavailable\"}");
+        }
+    }
+    private void readHealth() {
+        if (healthDay == null) return;
+        String date = healthDay, ticket = healthTicket;
+        healthDay = healthTicket = null;
+        if (!healthAvailable()) {
+            deliverHealth(date, ticket, "{\"error\":\"unavailable\"}");
+            return;
+        }
+        HealthReader.read(getApplicationContext(), date, worker, result -> deliverHealth(date, ticket, result));
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
@@ -334,7 +362,11 @@ public final class MainActivity extends Activity {
             runOnUiThread(()->pickImport(kind==null?"text/csv":kind));
         }
         @JavascriptInterface public void importHealth(String date){
-            runOnUiThread(()->requestHealth(date));
+            runOnUiThread(()->requestHealth(date, null));
+        }
+        @JavascriptInterface public void importHealthFor(String date, String requestId) {
+            if (requestId == null || !requestId.matches("[a-zA-Z0-9_-]{8,80}")) return;
+            runOnUiThread(() -> requestHealth(date, requestId));
         }
         @JavascriptInterface public void healthSettings(){
             runOnUiThread(()->{
