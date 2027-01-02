@@ -177,3 +177,25 @@
 .habits .habit-import input[type=file] { width: 100%; min-height: 44px; }
 .habits .habit-import input[type=file]::file-selector-button { max-width: 100%; white-space: normal; }
 .habits .habit-import code { white-space: normal; }
+
+.habits .date-switch .icon-button { width: 44px; height: 44px; flex: none; color: var(--db-text); background-color: var(--paper); }
+.habits .date-select:focus-within { outline: 3px solid var(--db-focus); outline-offset: 2px; border-radius: 6px; }
+.habits .week-strip-card { --surface: var(--paper); --purple: var(--db-plum); --surface-2: var(--db-line); }
+.habits .week-strip-card .spread { flex-wrap: wrap; gap: .45rem; }
+.habits .week-strip-card h3 { font: 720 1.12rem/1.35 var(--title); margin: 0; }
+.habits .week-nav-btn { border-color: var(--db-line); color: var(--ink); }
+.habits .week-strip-day { color: var(--db-text); }
+.habits .week-strip-day:is(.selected,:hover) { background: var(--db-lavender); border-color: var(--db-plum); }
+.habits .week-strip-day :is(.week-strip-count,.week-strip-day-name) { color: var(--db-quiet); opacity: 1; font-size: .8rem; }
+.habits .week-strip-day .week-ring > span { width: 81%; height: 81%; white-space: nowrap; font-weight: 650; }
+.habits .week-strip-day.complete .week-ring > span { background: var(--db-fill); color: white; }
+.habits .week-strip { container-type: inline-size; }
+@container (max-width: 20rem) {
+  .habits .week-strip-day .week-ring { font-size: min(.85rem, 5.7cqi); }
+  .habits .week-strip-day .week-strip-count { font-size: min(.8rem, 4.8cqi); }
+}
+@media (prefers-color-scheme: dark) {
+  .habits :is(.card:not(.habit-summary),.habit-import,.review-panel,.date-select) { background: var(--paper); color: var(--ink); border-color: var(--db-line); }
+  .habits :is(.icon-button,.btn.soft,.counter button,.week-nav-btn) { background: var(--db-soft); color: var(--db-text); }
+  .habits :is(.hint,.subtle,.habit-import code) { color: var(--db-quiet); }
+}

@@ -259,10 +259,15 @@ export function HabitStatsSheet({ habit, day }: { habit: Habit; day: string }) {
 // swipe; both stop at the earliest habit start and a year back.
 export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: string; onPick: (day: string) => void }) {
   const { today } = useApp()
-  const [back, setBack] = useState(0)
+  // Keep a selected date in its seven-day window when drilling into older weeks.
+  // UTC day numbers compare calendar dates without a daylight-saving hour.
+  const selectedWeek = Math.max(0, Math.floor((Date.parse(today) - Date.parse(day)) / 604800000))
+  const [window, setWindow] = useState({ day, today, back: selectedWeek })
+  const back = window.day === day && window.today === today ? window.back : selectedWeek
   const [dir, setDir] = useState<1 | -1>(1)
   const earliest = habits.length ? habits.map((h) => h.start).sort()[0] : undefined
-  const days = windowDays(day, back)
+  const days = windowDays(today, back)
+  const older = canGoBack(today, back, earliest) && days[0] > '2000-01-01'
   const cells = days.map((d) => {
     const due = habits.filter((h) => !['off', 'pause', 'rest'].includes(mark(h, d)))
     const done = due.filter((h) => mark(h, d) === 'done').length
@@ -273,21 +278,21 @@ export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: stri
   const drag = useRef<{ x: number; y: number } | null>(null)
 
   function move(step: 'older' | 'newer') {
-    if (step === 'older' && canGoBack(day, back, earliest)) {
+    if (step === 'older' && older) {
       setDir(1)
-      setBack((b) => b + 1)
+      setWindow({ day, today, back: back + 1 })
     } else if (step === 'newer' && canGoForward(back)) {
       setDir(-1)
-      setBack((b) => b - 1)
+      setWindow({ day, today, back: back - 1 })
     }
   }
 
   return (
-    <section className="card week-strip-card" aria-label="This week">
+    <section className="card week-strip-card" aria-label="Seven days of habits">
       <div className="spread">
-        <h3>{back === 0 ? 'This week' : `${formatDate(first, { month: 'short', day: 'numeric' })} – ${formatDate(last, { month: 'short', day: 'numeric' })}`}</h3>
+        <h3 aria-live="polite">{back === 0 ? 'Last 7 days' : `${formatDate(first, { month: 'short', day: 'numeric' })} – ${formatDate(last, { month: 'short', day: 'numeric' })}`}</h3>
         <div className="week-nav">
-          <button type="button" className="week-nav-btn" aria-label="Earlier week" disabled={!canGoBack(day, back, earliest)} onClick={() => move('older')}>
+          <button type="button" className="week-nav-btn" aria-label="Earlier week" disabled={!older} onClick={() => move('older')}>
             ‹
           </button>
           <button type="button" className="week-nav-btn" aria-label="Later week" disabled={!canGoForward(back)} onClick={() => move('newer')}>
@@ -324,8 +329,11 @@ export function WeekStrip({ habits, day, onPick }: { habits: HabitX[]; day: stri
               className={'week-strip-day' + (c.day === day ? ' selected' : '') + (c.day === today ? ' today' : '') + (complete ? ' complete' : '')}
               aria-label={label}
               aria-pressed={c.day === day}
-              disabled={c.future || !habits.length}
-              onClick={() => onPick(c.day)}
+              disabled={c.future || c.day < '2000-01-01' || !habits.length}
+              onClick={() => {
+                setWindow({ day: c.day, today, back })
+                onPick(c.day)
+              }}
             >
               <span className="week-strip-day-name" aria-hidden="true">
                 {formatDate(c.day, { weekday: 'narrow' })}

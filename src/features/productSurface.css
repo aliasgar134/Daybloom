@@ -139,3 +139,6 @@ label.db-choice { cursor: pointer; font-weight: 550; }
   }
   .sheet:is(.db-habit-sheet,.db-task-sheet,.db-note-sheet) .form-footer { position: static; }
 }
+
+:is(.habits, .db-habit-sheet, .habit-stats-sheet, .planning-page, .db-today, .db-task-sheet, .calendar-page, .knowledge-page, .db-note-sheet)
+  :is(input,textarea)::placeholder { opacity: 1; color: var(--db-quiet); }

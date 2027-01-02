@@ -186,3 +186,20 @@ dialog.db-note-sheet {
 @media (max-width: 540px) {
   dialog.db-note-sheet { width: 100%; border-radius: 24px 24px 0 0; max-height: 96dvh; margin-bottom: 0; }
 }
+
+@media (max-width: 560px) {
+  .knowledge-page .db-knowledge-tabs button { padding-inline: .4rem; flex: 1 1 5.6rem; }
+}
+@media (prefers-color-scheme: dark) {
+  .knowledge-page .db-knowledge-panel :is(.card, .search-field, .note-list li, .graph-card) {
+    color: var(--ink);
+    background-color: var(--paper);
+    border-color: var(--db-line);
+  }
+  .db-note-sheet :is(.btn.soft, .btn.pale), .knowledge-page .db-knowledge-panel :is(.btn.pale, .btn.soft) {
+    background-color: var(--db-accent);
+    color: var(--db-text);
+  }
+  .db-note-sheet .btn.text { color: var(--db-text); }
+  .db-note-sheet .editor-actions > button:last-child:not(:nth-child(2)) { color: var(--db-alert); }
+}

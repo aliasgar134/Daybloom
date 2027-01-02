@@ -1,6 +1,8 @@
 import { test, expect, type Page, type TestInfo } from '@playwright/test'
 import { emptyData, makeTask, type Data } from '../src/lib/model.ts'
 import { everyDay, type Habit } from '../src/lib/growth.ts'
+import AxeBuilder from '@axe-core/playwright'
+import { createSeries } from '../src/lib/repetition.ts'
 import { freshNote } from '../src/lib/life.ts'
 
 const day = '2027-01-02'
@@ -481,4 +483,96 @@ test('note checklist linking requires a saved line, tracks Plan both ways and su
   await page.goto('/#today')
   await page.getByRole('checkbox', { name: 'Borrow a map' }).click()
   await expect.poll(async () => (await current(page)).life?.notes[1].body).toContain('[ ] Borrow a map ^t-')
+})
+
+test('calendar keys, tabs and daily note undo stay on the selected date', async ({ page }, info) => {
+  await loadApp(page, 'calendar')
+  const board = page.locator('.calendar-board')
+  const date = page.getByLabel('Jump to date')
+  await expect(board.locator('button[tabindex="0"]')).toHaveCount(1)
+  await board.locator('[aria-pressed=true]').focus()
+  for (const [key, value] of [['Home', '2026-12-28'], ['End', '2027-01-03'], ['PageDown', '2027-02-03'],
+    ['Shift+PageDown', '2028-02-03'], ['ArrowUp', '2028-01-27'], ['ArrowLeft', '2028-01-26']]) {
+    await page.keyboard.press(key)
+    await expect(date).toHaveValue(value)
+    await expect(board.locator('[data-date="' + value + '"]')).toBeFocused()
+  }
+  await date.fill('2000-01-01')
+  await expect(button(page, 'Previous month')).toBeDisabled()
+  await date.fill('2099-12-31')
+  await expect(button(page, 'Next month')).toBeDisabled()
+  await button(page, 'Today').click()
+  await expect(date).toHaveValue(day)
+  await page.getByRole('tab', { name: 'Month' }).press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Week' })).toBeFocused()
+  await button(page, 'Select January 3, 2027').click()
+  await expect(date).toHaveValue('2027-01-03')
+  await page.getByRole('tab', { name: 'Day', exact: true }).click()
+  await expect(page.locator('.db-calendar-step')).toContainText('January 3, 2027')
+  await expect(page.locator('.db-day-timeline')).toContainText('Review chapter three')
+  await button(page, 'Write a note').click()
+  await page.getByLabel('Daily note', { exact: true }).fill('Use the library desk')
+  await button(page, 'Save note').click()
+  await expect(page.locator('.note-text')).toHaveText('Use the library desk')
+  await button(page, 'Undo').click()
+  await expect.poll(async () => (await current(page)).growth.notes['2027-01-03']).toBeUndefined()
+  await page.getByRole('tab', { name: 'Agenda' }).click()
+  await expect(page.locator('.db-agenda')).toContainText('Review chapter three')
+  await expect(page.locator('.db-agenda')).not.toContainText('Pick up the library book')
+  await capture(page, info, 'agenda')
+})
+
+test('recurring calendar dates edit the selected saved task, without creating a blank item', async ({ page }) => {
+  const data = fixture()
+  const series = createSeries(makeTask({ title: 'Library stop' }, day), { rule: 'weekly', count: 3 })
+  data.tasks.push(...series)
+  await loadApp(page, 'calendar', data)
+  await button(page, 'Edit Library stop on January 9, 2027').click()
+  const editor = page.getByRole('dialog')
+  await expect(editor.getByLabel('Task name')).toHaveValue('Library stop')
+  await expect(editor.getByLabel('Date', { exact: true })).toHaveValue('2027-01-09')
+  await editor.getByLabel('Task name').fill('Pick up the atlas')
+  await button(page, 'Save changes').click()
+  await expect(button(page, 'Edit Pick up the atlas on January 9, 2027')).toBeVisible()
+  const stored = await current(page)
+  expect(stored.tasks.length).toBe(data.tasks.length)
+  expect(stored.tasks.find(t => t.id === series[0].id)).toEqual(series[0])
+  expect(stored.tasks.find(t => t.id === series[1].id)?.title).toBe('Pick up the atlas')
+  expect(stored.tasks.find(t => t.id === series[2].id)).toEqual(series[2])
+})
+
+test('choosing a day in an older week keeps its ring selected', async ({ page }) => {
+  await loadApp(page, 'habits')
+  await button(page, 'Earlier week').click()
+  const cells = page.locator('.week-strip-day')
+  const earlier = await cells.nth(3).getAttribute('aria-label')
+  await cells.nth(3).click()
+  await expect(page.locator('.week-strip-day[aria-pressed=true]')).toHaveAttribute('aria-label', earlier!)
+  await expect(page.getByLabel('Choose date')).toHaveValue('2026-12-23')
+  await button(page, 'Back to today').click()
+  await expect(page.locator('.week-strip-day.today')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('product pages meet automated WCAG checks in light and dark themes', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await loadApp(page, 'today')
+  const violations: string[] = []
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
+    for (const [route, selector] of [['today', '.db-today'], ['plan', '.planning-page'], ['calendar', '.calendar-page'],
+      ['habits', '.habits'], ['knowledge', '.knowledge-page'], ['editor', '.db-note-sheet']]) {
+      if (route === 'editor') await button(page, 'Open Weekend ideas in Journal').click()
+      else await page.goto('/#' + route)
+      await expect(page.locator(selector)).toBeVisible()
+      const results = await new AxeBuilder({ page }).include(selector).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+      for (const violation of results.violations) {
+        const issue = theme + ' ' + route + ' ' + violation.id + ' ' + violation.nodes.length
+        console.log('PRODUCT_AXE', issue, JSON.stringify(violation.nodes.slice(0, 10).map(n => [n.target, n.failureSummary])))
+        violations.push(issue)
+      }
+      if (route === 'editor') await button(page, 'Close editor').click()
+    }
+  }
+  expect(violations).toEqual([])
 })

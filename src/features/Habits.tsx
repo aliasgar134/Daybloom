@@ -542,7 +542,7 @@ export function HabitsPage() {
       )}
       <div className="page-grid">
         <div className="stack">
-          <WeekStrip habits={g.habits as HabitX[]} day={day} onPick={(d) => setDay(d)} />
+          <WeekStrip habits={g.habits as HabitX[]} day={day} onPick={(d) => setDay(d === today ? '' : d)} />
           <div className="card habit-summary">
             <div className="spread">
               <h2>
