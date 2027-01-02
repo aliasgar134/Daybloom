@@ -1,16 +1,16 @@
-import { useMemo, useState } from 'react'
-import { BookOpen, Layers, Plus, Save, Search, Sparkles, Tag, Trash2 } from 'lucide-react'
-import { Button, IconButton } from '../components/common.tsx'
+import { useId, useMemo, useState } from 'react'
+import { BookOpen, Layers, Plus, Search, Pin, Tag } from 'lucide-react'
+import { Button } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { makeTask, newId } from '../lib/model.ts'
-import { toggleDone } from '../lib/taskEngine.ts'
+import { newId } from '../lib/model.ts'
 import { LibraryView } from './Library.tsx'
 import { localDate, offset, formatDate } from '../lib/dates.ts'
-import { noteFolders, type Flashcard, type Note } from '../lib/life.ts'
+import { noteFolders, validCard, type Flashcard, type Note } from '../lib/life.ts'
 import { CanvasBoardPanel } from './Canvas.tsx'
-import { NoteBody, type TaskBridge } from './NoteRender.tsx'
+import { NoteWorkspace } from './ProductNotes.tsx'
+import { outsideCode, restoreNote } from '../lib/productNotes.ts'
 import { noteGraph } from '../lib/noteGraph.ts'
-import { backlinkIndex, linkNoteTask, noteTitleLinks, outlineOf, setNoteTaskDone, taskSuffix, uniqueTitle } from '../lib/noteHtml.ts'
+import { backlinkIndex, outlineOf } from '../lib/noteHtml.ts'
 
 export function noteExcerpt(note: Note, n = 90) {
   return note.body.replace(/\s+/g, ' ').slice(0, n)
@@ -26,12 +26,12 @@ export function noteLinks(body: string) {
 }
 // Gap-fill: turn "Term :: definition" lines into review cards.
 export function cardsFromBody(note: Note): Flashcard[] {
-  const lines = note.body.split('\n')
+  const lines = outsideCode(note.body).split('\n')
   const today = localDate(new Date())
   const cards: Flashcard[] = []
   lines.forEach((line, i) => {
     const m = line.match(/^\s*([^:]{2,80}?)\s*::\s*(.{1,200})$/)
-    if (!m) return
+    if (!m || !m[1].trim() || !m[2].trim()) return
     cards.push({
       id: newId(),
       noteId: note.id,
@@ -62,7 +62,10 @@ export function reviewCard(card: Flashcard, grade: 0 | 1 | 2 | 3, today: string)
     reps += 1
     interval = card.interval === 0 ? (grade === 3 ? 3 : 1) : Math.round(card.interval * ease)
   }
-  const due = offset(today, Math.max(0, interval))
+  interval = Math.min(3650, Math.max(0, interval))
+  reps = Math.min(reps, 10000)
+  lapses = Math.min(lapses, 10000)
+  const due = offset(today, interval)
   return { ...card, ease: Math.round(ease * 100) / 100, interval, reps, lapses, due }
 }
 export function dueCards(cards: Flashcard[], today: string) {
@@ -90,6 +93,8 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
     return id ? (data.life?.notes ?? []).find((n) => n.id === id) ?? null : null
   })
   const [reviewing, setReviewing] = useState(false)
+  const [limit, setLimit] = useState(50)
+  const tabsId = useId()
 
   const life = data.life
   const notes = life?.notes ?? []
@@ -100,16 +105,22 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
     return [...set]
   }, [notes])
 
-  const filtered = notes
+  const counts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const n of notes) counts.set(n.folder, (counts.get(n.folder) || 0) + 1)
+    return counts
+  }, [notes])
+  const filtered = useMemo(() => notes
     .filter((n) => folder === 'All notes' || n.folder === folder)
     .filter((n) => {
       if (!query.trim()) return true
-      const q = query.toLowerCase()
+      const q = query.trim().toLowerCase()
       return n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q))
     })
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated.localeCompare(a.updated)), [notes, folder, query])
 
-  const backlinkMap = useMemo(() => backlinkIndex(notes), [notes])
+  const linkNotes = useMemo(() => notes.map(n => ({ id: n.id, title: n.title, body: outsideCode(n.body) })), [notes])
+  const backlinkMap = useMemo(() => backlinkIndex(linkNotes), [linkNotes])
   const due = dueCards(cards, today)
   const currentReview = due[0]
 
@@ -126,11 +137,14 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
         },
       }
     })
-    setEditing(null)
     toast('Note saved')
   }
   function removeNote(id: string) {
     if (sample) return toast('Sample space is read-only.')
+    const index = notes.findIndex(n => n.id === id)
+    if (index < 0) return
+    const previous = notes[index]
+    const study = cards.flatMap((card, index) => card.noteId === id ? [{ card, index }] : [])
     update((d) => {
       if (!d.life) return d
       return {
@@ -142,45 +156,39 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
         },
       }
     })
-    setEditing(null)
-    toast('Note deleted')
+    if (previous.folder === folder && counts.get(folder) === 1) setFolder('All notes')
+    toast('Note deleted', () => update(d => {
+      if (!d.life) return d
+      const restored = restoreNote(d.life, previous, index, study)
+      return restored === d.life ? d : { ...d, life: restored }
+    }))
   }
   function makeCards(note: Note) {
     if (sample) return toast('Sample space is read-only.')
-    const fresh = cardsFromBody(note).filter((c) => !cards.some((x) => x.noteId === c.noteId && x.line === c.line))
-    if (!fresh.length) return toast('Add lines like “Term :: definition” to make cards.')
+    const used = new Set(cards.filter(c => c.noteId === note.id).map(c => c.line))
+    const fresh = cardsFromBody(note).filter(c => !used.has(c.line))
+    if (!fresh.length) return 'Use “Term :: definition” on a new line to make a study card.'
+    if (!fresh.every(validCard) || cards.length + fresh.length > 50000)
+      return 'Check the source lines and the limit of 50,000 study cards.'
     update((d) => (d.life ? { ...d, life: { ...d.life, flashcards: [...d.life.flashcards, ...fresh] } } : d))
+    setEditing(null)
     setView('cards')
     toast(`${fresh.length} card${fresh.length > 1 ? 's' : ''} added`)
   }
   function linkCount(title: string) {
     return backlinkMap.get(title)?.length ?? 0
   }
-  // Opening a [[Note]] link: go to the note if it exists, otherwise offer to
-  // create it with that title.
-  function openTitle(title: string, from?: Note) {
-    const target = notes.find((n) => n.title === title)
-    if (target) {
-      setEditing(target)
-      return
-    }
-    setEditing({ ...blank(), title: uniqueTitle(title, notes.map((n) => n.title)), body: '', folder: from?.folder ?? blank().folder })
-    toast(`New note “${title}”`)
-  }
   function grade(g: 0 | 1 | 2 | 3) {
-    if (!currentReview) return
+    if (!currentReview || sample) return
     const next = reviewCard(currentReview, g, today)
+    if (!validCard(next)) return toast('That review date is outside the journal range.')
     update((d) => (d.life ? { ...d, life: { ...d.life, flashcards: d.life.flashcards.map((c) => (c.id === next.id ? next : c)) } } : d))
-    if (dueCards(cards.filter((c) => c.id !== next.id), today).length === 0) setReviewing(false)
+    if (next.due > today && due.length <= 1) setReviewing(false)
   }
 
-  const links = useMemo(() => {
-    const edges: { from: string; to: string }[] = []
-    for (const n of notes) for (const target of noteLinks(n.body)) if (notes.some((m) => m.title === target)) edges.push({ from: n.title, to: target })
-    return edges
-  }, [notes])
-
-  const graph = useMemo(() => noteGraph(notes), [notes])
+  const graph = useMemo(() => noteGraph(view === 'graph' ? linkNotes : []), [view, linkNotes])
+  const nodes = useMemo(() => new Map(graph.nodes.map(n => [n.id, n])), [graph])
+  const links = graph.edges
   function openNoteById(id: string) {
     const note = notes.find((n) => n.id === id)
     if (!note) return
@@ -205,35 +213,41 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
       <header className="page-head">
         <div>
           <h1>
-            <BookOpen size={28} /> Knowledge
+            <BookOpen size={28} aria-hidden="true" /> Knowledge
           </h1>
           <p>Notes, backlinks and spaced-repetition cards stored on this device.</p>
         </div>
         <div className="actions">
-          <Button onClick={() => setEditing(blank())}>
-            <Plus size={16} /> New note
+          <Button disabled={sample} onClick={() => setEditing(blank())}>
+            <Plus size={16} aria-hidden="true" /> New note
           </Button>
         </div>
       </header>
       {panels}
-      <div className="segmented" role="tablist" aria-label="Knowledge views">
-        <button role="tab" aria-selected={view === 'library'} className={view === 'library' ? 'on' : ''} onClick={() => setView('library')}>
-          Library {(life?.books?.length ?? 0) ? `· ${life?.books?.length}` : ''}
-        </button>
-        <button role="tab" aria-selected={view === 'notes'} className={view === 'notes' ? 'on' : ''} onClick={() => setView('notes')}>
-          Notes
-        </button>
-        <button role="tab" aria-selected={view === 'cards'} className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>
-          <Layers size={15} /> Cards {cards.length ? `· ${cards.length}` : ''}
-        </button>
-        <button role="tab" aria-selected={view === 'graph'} className={view === 'graph' ? 'on' : ''} onClick={() => setView('graph')}>
-          Graph
-        </button>
-        <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'on' : ''} onClick={() => setView('canvas')}>
-          Canvas
-        </button>
+      <div className="segmented db-knowledge-tabs" role="tablist" aria-label="Knowledge views"
+        onKeyDown={e => {
+          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+          const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+          const i = tabs.indexOf(e.target as HTMLButtonElement)
+          if (i < 0) return
+          e.preventDefault()
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+            (i + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+          tabs[next].focus()
+          tabs[next].click()
+        }}>
+        {(['library', 'notes', 'cards', 'graph', 'canvas'] as const).map(entry => {
+          const total = entry === 'cards' ? cards.length : entry === 'library' ? life?.books?.length : 0
+          return <button key={entry} type="button" role="tab" id={tabsId + entry} aria-controls={tabsId}
+            tabIndex={entry === view ? 0 : -1} aria-selected={entry === view}
+            className={entry === view ? 'on' : ''} onClick={() => setView(entry)}>
+            {entry === 'cards' && <Layers size={15} aria-hidden="true" />}
+            {entry[0].toUpperCase() + entry.slice(1)}{total ? ' · ' + total : ''}
+          </button>
+        })}
       </div>
 
+      <div role="tabpanel" className="db-knowledge-panel" id={tabsId} aria-labelledby={tabsId + view} tabIndex={0}>
       {view === 'library' && <LibraryView />}
       {view === 'canvas' && (
         <CanvasBoardPanel noteTitles={notes.map((n) => ({ id: n.id, title: n.title || 'Untitled note' }))} />
@@ -241,50 +255,63 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
 
       {view === 'notes' && (
         <div className="knowledge-layout">
-          <aside className="folder-list card">
-            {folders.map((f) => (
-              <button key={f} className={f === folder ? 'on' : ''} onClick={() => setFolder(f)}>
+          <aside className="folder-list card" aria-label="Note folders">
+            {folders.map(f => (
+              <button key={f} type="button" aria-pressed={f === folder} className={f === folder ? 'on' : ''}
+                onClick={() => { setLimit(50); setFolder(f) }}>
                 {f}
-                <small>{f === 'All notes' ? notes.length : notes.filter((n) => n.folder === f).length}</small>
+                <small>{f === 'All notes' ? notes.length : counts.get(f) || 0}</small>
               </button>
             ))}
           </aside>
           <div className="stack">
             <label className="search-field">
-              <Search size={16} />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search notes, tags and text" aria-label="Search notes" />
+              <Search size={16} aria-hidden="true" />
+              <input type="search" value={query} onChange={e => { setLimit(50); setQuery(e.target.value) }}
+                placeholder="Find a note or tag" aria-label="Search notes" />
             </label>
+            <div className="db-note-count">
+              <span role="status">{filtered.length} {filtered.length === 1 ? 'note' : 'notes'}</span>
+              {(folder !== 'All notes' || query) && (
+                <button type="button" onClick={() => { setFolder('All notes'); setQuery(''); setLimit(50) }}>Clear filters</button>
+              )}
+            </div>
             {!filtered.length ? (
               <section className="card empty">
-                <h3>{notes.length ? 'No note matches that.' : 'Your vault is empty.'}</h3>
-                <p>Write a note, use [[Note title]] for links, and “Term :: definition” lines to make study cards.</p>
-                <Button onClick={() => setEditing(blank())}>
-                  <Plus size={16} /> New note
-                </Button>
+                <h2>{notes.length ? 'No matching notes' : 'Your first page'}</h2>
+                <p>{notes.length ? 'Try another folder or a shorter search.' :
+                  'Write a thought. Link it with [[Note title]] or use “Term :: definition” to make study cards.'}</p>
+                {!sample && !notes.length && <Button onClick={() => setEditing(blank())}>
+                  <Plus size={16} aria-hidden="true" /> Write your first note
+                </Button>}
               </section>
             ) : (
               <ul className="note-list">
-                {filtered.map((n) => (
-                  <li key={n.id} className="card" onClick={() => setEditing(n)} tabIndex={0} role="button">
-                    <div className="spread">
-                      <h3>{n.title || 'Untitled note'}</h3>
-                      {n.pinned && <Sparkles size={14} />}
-                    </div>
-                    <p>{noteExcerpt(n)}</p>
-                    <div className="note-meta">
-                      <small>{n.folder}</small>
-                      <small>Updated {formatDate(n.updated, { month: 'short', day: 'numeric' })}</small>
-                      {n.tags.map((t) => (
-                        <span key={t} className="pill tiny">
-                          <Tag size={11} /> {t}
-                        </span>
-                      ))}
-                      {linkCount(n.title) > 0 && <small>{linkCount(n.title)} backlink{linkCount(n.title) > 1 ? 's' : ''}</small>}
-                    </div>
+                {filtered.slice(0, limit).map(n => (
+                  <li key={n.id} className="card">
+                    <button type="button" className="db-open-note" onClick={() => setEditing(n)}
+                      aria-label={'Open ' + (n.title || 'Untitled note') + ' in ' + n.folder}>
+                      <span className="spread">
+                        <strong>{n.title || 'Untitled note'}</strong>
+                        {n.pinned && <Pin size={16} aria-label="Pinned" />}
+                      </span>
+                      <span className="db-excerpt">{noteExcerpt(n) || 'Empty note'}</span>
+                      <span className="note-meta">
+                        <small>{n.folder}</small>
+                        <small>Updated {formatDate(n.updated, { month: 'short', day: 'numeric' })}</small>
+                        {n.tags.map((t, i) => (
+                          <span key={i} className="pill tiny">
+                            <Tag size={11} aria-hidden="true" /> {t}
+                          </span>
+                        ))}
+                        {linkCount(n.title) > 0 && <small>{linkCount(n.title)} backlink{linkCount(n.title) > 1 ? 's' : ''}</small>}
+                      </span>
+                    </button>
                   </li>
                 ))}
               </ul>
             )}
+            {filtered.length > limit && <Button tone="soft" onClick={() => setLimit(limit + 50)}>Show more notes</Button>}
           </div>
         </div>
       )}
@@ -297,7 +324,7 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
               <p>In a note, write a line like “Mughal Empire :: 1526–1857” and press “Make cards”.</p>
             </section>
           ) : reviewing && currentReview ? (
-            <section className="card review-card">
+            <section key={currentReview.id + currentReview.lapses} className="card review-card">
               <small>Card · due {formatDate(currentReview.due, { month: 'short', day: 'numeric' })}</small>
               <h2>{currentReview.front}</h2>
               <details>
@@ -311,7 +338,7 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
                   [2, 'Good'],
                   [3, 'Easy'],
                 ] as const).map(([gradeValue, label]) => (
-                  <Button key={label} tone={gradeValue === 0 ? 'danger' : gradeValue === 3 ? 'pale' : undefined} onClick={() => grade(gradeValue)}>
+                  <Button key={label} disabled={sample} tone={gradeValue === 0 ? 'danger' : gradeValue === 3 ? 'pale' : undefined} onClick={() => grade(gradeValue)}>
                     {label}
                   </Button>
                 ))}
@@ -353,8 +380,8 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
               </p>
               <svg className="graph-svg" viewBox="0 0 360 360" role="group" aria-label="Note link map">
                 {graph.edges.map((e, i) => {
-                  const a = graph.nodes.find((n) => n.id === e.from)!
-                  const b = graph.nodes.find((n) => n.id === e.to)!
+                  const a = nodes.get(e.from)!
+                  const b = nodes.get(e.to)!
                   return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="graph-edge" />
                 })}
                 {graph.nodes.map((n) => {
@@ -391,9 +418,9 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
               <ul className="link-list">
                 {links.map((l, i) => (
                   <li key={i}>
-                    <span>{l.from}</span>
+                    <button type="button" onClick={() => openNoteById(l.from)}>{nodes.get(l.from)?.title}</button>
                     <span aria-hidden> → </span>
-                    <span>{l.to}</span>
+                    <button type="button" onClick={() => openNoteById(l.to)}>{nodes.get(l.to)?.title}</button>
                   </li>
                 ))}
               </ul>
@@ -402,184 +429,11 @@ export function KnowledgePage({ panels }: { panels?: React.ReactNode }) {
         </section>
       )}
 
+      </div>
       {editing && (
-        <NoteEditor
-          key={editing.id}
-          note={editing}
-          existing={notes}
-          folders={folders}
-          backlinks={backlinkMap.get(editing.title) ?? []}
-          onChange={setEditing}
-          onOpenTitle={(title) => openTitle(title, editing)}
-          onSave={saveNote}
-          onDelete={removeNote}
-          onMakeCards={makeCards}
-          onClose={() => setEditing(null)}
-        />
+        <NoteWorkspace key={editing.id} initial={editing} notes={notes} folders={folders}
+          onSave={saveNote} onDelete={removeNote} onMakeCards={makeCards} onClose={() => setEditing(null)} />
       )}
-    </div>
-  )
-}
-
-function NoteEditor({
-  note,
-  existing,
-  folders,
-  backlinks: back,
-  onChange,
-  onOpenTitle,
-  onSave,
-  onDelete,
-  onMakeCards,
-  onClose,
-}: {
-  note: Note
-  existing: Note[]
-  folders: string[]
-  backlinks: { id: string; title: string }[]
-  onChange: (n: Note) => void
-  onOpenTitle: (title: string) => void
-  onSave: (n: Note) => void
-  onDelete: (id: string) => void
-  onMakeCards: (n: Note) => void
-  onClose: () => void
-}) {
-  const [tagText, setTagText] = useState(note.tags.join(', '))
-  const [mode, setMode] = useState<'write' | 'preview'>('write')
-  const { data, update, sample, toast, today } = useApp()
-  // Checklist lines in this note are linked to Plan tasks: the task is the
-  // source of truth, and ticking the line updates both the task and the note.
-  const taskBridge: TaskBridge = {
-    state: (id) => data.tasks.find((t) => t.id === id)?.done,
-    toggle: (line, done, taskId) => {
-      if (sample) return toast('Sample space is read-only. Switch to My journal.')
-      update((d) => ({
-        ...d,
-        tasks: taskId ? d.tasks.map((t) => (t.id === taskId && t.done !== done ? toggleDone(t) : t)) : d.tasks,
-        life: d.life
-          ? {
-              ...d.life,
-              notes: d.life.notes.map((n) => (n.id === note.id ? { ...n, body: setNoteTaskDone(n.body, line, done) } : n)),
-            }
-          : d.life,
-      }))
-      onChange({ ...note, body: setNoteTaskDone(note.body, line, done) })
-    },
-    link: (line) => {
-      if (sample) return toast('Sample space is read-only. Switch to My journal.')
-      const raw = note.body.replace(/\r\n?/g, '\n').split('\n')[line] ?? ''
-      const title = taskSuffix(raw.replace(/^\s*[-*+]\s+\[[ xX]\]\s+/, '')).text || 'Untitled task'
-      const id = newId()
-      const task = makeTask({ id, title, category: 'Personal', notes: `From note “${note.title || 'Untitled note'}”` }, today)
-      update((d) => ({
-        ...d,
-        tasks: [...d.tasks, task],
-        life: d.life
-          ? {
-              ...d.life,
-              notes: d.life.notes.map((n) => (n.id === note.id ? { ...n, body: linkNoteTask(n.body, line, id) } : n)),
-            }
-          : d.life,
-      }))
-      onChange({ ...note, body: linkNoteTask(note.body, line, id) })
-      toast('Added to Plan')
-    },
-  }
-  const links = noteTitleLinks(note.body)
-  const headings = useMemo(() => outlineOf(note.body), [note.body])
-  const titles = useMemo(() => existing.map((n) => n.title).filter(Boolean), [existing])
-  return (
-    <div className="editor-panel card" role="dialog" aria-label="Note editor">
-      <div className="spread">
-        <input
-          className="title-input"
-          value={note.title}
-          placeholder="Note title"
-          aria-label="Note title"
-          maxLength={120}
-          onChange={(e) => onChange({ ...note, title: e.target.value })}
-        />
-        <IconButton label="Close editor" onClick={onClose}>
-          ✕
-        </IconButton>
-      </div>
-      <div className="editor-meta">
-        <select value={note.folder} onChange={(e) => onChange({ ...note, folder: e.target.value })} aria-label="Folder">
-          {folders.filter((f) => f !== 'All notes').map((f) => (
-            <option key={f}>{f}</option>
-          ))}
-        </select>
-        <label>
-          <input type="checkbox" checked={note.pinned} onChange={(e) => onChange({ ...note, pinned: e.target.checked })} /> Pin
-        </label>
-        <input
-          className="tag-input"
-          value={tagText}
-          placeholder="tags, comma separated"
-          aria-label="Tags"
-          onChange={(e) => {
-            setTagText(e.target.value)
-            onChange({ ...note, tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 20) })
-          }}
-        />
-      </div>
-      <div className="segmented editor-modes" role="tablist" aria-label="Editor mode">
-        <button role="tab" aria-selected={mode === 'write'} className={mode === 'write' ? 'on' : ''} onClick={() => setMode('write')}>
-          Write
-        </button>
-        <button role="tab" aria-selected={mode === 'preview'} className={mode === 'preview' ? 'on' : ''} onClick={() => setMode('preview')}>
-          Preview
-        </button>
-      </div>
-      {mode === 'write' ? (
-        <textarea
-          value={note.body}
-          rows={12}
-          placeholder={'Write freely. Use [[Note title]] to link, # heading for sections, > [!tip] for callouts, | a | b | for tables and "Term :: definition" for cards.'}
-          aria-label="Note body"
-          onChange={(e) => onChange({ ...note, body: e.target.value })}
-        />
-      ) : (
-        <div className="note-preview" aria-label="Note preview" role="region">
-          <NoteBody body={note.body} titles={titles} onOpen={(t) => onOpenTitle(t)} tasks={taskBridge} />
-        </div>
-      )}
-      {headings.length > 0 && (
-        <nav className="note-outline" aria-label="Note outline">
-          {headings.map((h) => (
-            <span key={h.line} className={'outline-item lvl-' + h.level}>
-              {h.text}
-            </span>
-          ))}
-        </nav>
-      )}
-      {back.length > 0 && (
-        <p className="hint small backlink-line">
-          Linked from:{' '}
-          {back.map((b, i) => (
-            <button key={b.id} type="button" className="wikilink" onClick={() => onOpenTitle(b.title)}>
-              {b.title}
-              {i < back.length - 1 ? ', ' : ''}
-            </button>
-          ))}
-        </p>
-      )}
-      {links.length > 0 && (
-        <p className="hint small">
-          Links: {links.map((l) => (existing.some((n) => n.title === l) ? `✓ ${l}` : `◦ ${l}`)).join(', ')}
-        </p>
-      )}
-      <div className="editor-actions">
-        <Button onClick={() => onSave({ ...note, title: note.title.trim() || 'Untitled note', updated: localDate(new Date()) })}>
-          <Save size={16} /> Save
-        </Button>
-        <Button tone="pale" onClick={() => onMakeCards(note)}>
-          <Layers size={16} /> Make cards
-        </Button>
-        <Button tone="text" onClick={() => onDelete(note.id)}>
-          <Trash2 size={16} /> Delete
-        </Button>
-      </div>
     </div>
   )
 }
