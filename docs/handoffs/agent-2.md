@@ -70,3 +70,16 @@ The preceding water and interval work was verified locally and on the candidate 
 - **Next for Agent 1 and Agent 3.** Please review the legacy `wearableDaily` rule for a day total beside timed samples. It can combine these when one end is absent. Also check unit mismatches and how connection sync differs from a record import time. The new leaf views will keep incompatible sources separate until that is resolved. The isolated API 36 AVD also fails in a plain stock WebView control with no Daybloom dependency, on two software CPU profiles. Real current-device QA remains open.
 
 - **Checks.** `npm test` passed 316/316 and `npm run build` passed including typecheck and notices. `npm run test:flow` passed 8/8 with the isolated jsdom. `npm run test:e2e -- tests/foodWellness.spec.ts -g 'plan a cooked|kitchen stock|planning at 320'` passed 6/6 on Chromium. This includes 200% text, date navigation, exact grocery totals by day/week, axe, undo, stock after reload and one-at-a-time duplicate removal. The catalogue remains the large lazy Vite chunk. Physical speed has not been measured.
+
+## Health check-in and source review
+
+The preceding planner SHA was [2f4ef527710fbd88c92f9ab6bd23147cf356dfc3](https://github.com/aliasgar134/Daybloom/commit/2f4ef527710fbd88c92f9ab6bd23147cf356dfc3), verified locally and on GitHub. [Health on a narrow phone](../food-wellness/evidence/health-390.png) was rendered in Chromium with the app’s synthetic sample and a fixed clock.
+
+**DONE on this candidate.** The check-in keeps missing fields separate from zero. Edits, clears and undo preserve unrelated values. A separate source panel shows values in their recorded unit, actual source, timing when available and excluded records. It declines to blend incompatible units, time ranges with untimed totals or duplicate IDs. Lists are paged. The two-week comparison needs seven pairs of actual previous-day screen minutes and wake-day journal sleep, with at least three on either side and no split ties. It excludes incomplete and sample phone days, and shows the actual dates.
+
+**PARTIAL.** Rest, Travel and Sick day are one-tap guides beside energy. They use explicit choices, level and local time. They never change goals or mark tasks done. Remembering that choice across views waits for Agent 3. The current health totals lose individual source metadata. A connection sync is labelled separately and the UI reports unavailable import time. No physical source data was supplied. The wearable edge cases are covered with synthetic records.
+
+- Files for this step are `src/features/{Health,WellnessArt,WellnessPause,WellnessEvidence}.tsx`, `src/features/wellness.css`, `src/lib/wellness.ts`, `tests/{foodWellness.spec,foodWellnessSupport,wellness.test,wellnessViews.spec}.ts`, the health capture and this report. All wellness illustrations are original inline SVG paths in the named component, drawn for this repository under the same licence.
+- `npm run build` passed with typecheck. `npm run test:e2e -- tests/wellnessViews.spec.ts` passed 6/6 including scoped axe, reduced motion, enlarged text, keyboard, sample exclusion, actual storage reads and undo. Upcoming work covers night records, routines, protected check-ins and final regression evidence.
+
+- `npm test` passed 320/320.

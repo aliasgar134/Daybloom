@@ -1,0 +1,495 @@
+/* Local to Health, Sleep, Skin and Recovery. */
+.db-well-page,
+.db-check-sheet {
+  --well-muted: #506457;
+  --well-line: #e0e7df;
+  --well-mist: #f2f6f0;
+  --well-lilac: #f1edfb;
+  --well-night: #493e76;
+  --well-peach: #fff1e1;
+  overflow-wrap: anywhere;
+}
+.db-well-page {
+  container-type: inline-size;
+}
+.db-well-page .card,
+.db-well-page .stack,
+.db-well-page .page-grid,
+.db-well-page fieldset,
+.db-check-sheet fieldset,
+.db-well-page .title-inner {
+  min-width: 0;
+}
+.db-well-page .card {
+  height: auto;
+}
+.db-well-page .page-grid {
+  align-items: start;
+}
+.db-well-page .page-head,
+.db-well-page .title-row,
+.db-well-page .toolbar {
+  flex-wrap: wrap;
+}
+.db-well-page .page-head .actions {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.db-well-page .page-head .btn,
+.db-well-page .page-head .icon-button,
+.db-well-page .date-switch button,
+.db-well-page .link-button {
+  min-height: 44px;
+}
+.db-well-page .date-switch button {
+  min-width: 43px;
+}
+.db-well-page button,
+.db-well-page summary,
+.db-well-page input,
+.db-well-page select,
+.db-well-page textarea,
+.db-well-page [tabindex] {
+  scroll-margin-top: 245px;
+  scroll-margin-bottom: 94px;
+}
+.db-well-page .btn,
+.db-well-page .link-button {
+  white-space: normal;
+}
+.db-well-page .db-well-hint,
+.db-check-sheet .db-well-hint,
+.db-well-page .hint {
+  line-height: 1.5;
+  font-size: 0.91rem;
+  color: var(--well-muted);
+}
+.db-well-page .db-well-hint {
+  margin: 0.65rem 0 0;
+}
+.db-well-page p,
+.db-check-sheet p {
+  line-height: 1.5;
+}
+.db-well-page details > summary {
+  min-height: 44px;
+  cursor: pointer;
+  line-height: 1.45;
+  color: var(--green);
+  font-size: 0.95rem;
+  font-weight: 650;
+  padding: 0.8rem 0;
+  white-space: normal;
+}
+.db-well-page details > summary svg {
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}
+.db-well-page details > summary::marker {
+  color: var(--green);
+}
+.db-well-page details[open] > summary {
+  padding-bottom: 0.48rem;
+}
+.db-well-page .db-well-actions,
+.db-soft-options {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.db-well-page .db-well-actions {
+  margin-top: 0.65rem;
+}
+.db-well-page .db-well-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(86px, 32%);
+  gap: 0.65rem;
+  align-items: center;
+}
+.db-well-art {
+  display: block;
+  width: 100%;
+  max-width: 195px;
+  justify-self: end;
+  height: auto;
+}
+.db-well-page h3 {
+  font-family: var(--title);
+  font-weight: 700;
+  font-size: 1.06rem;
+  line-height: 1.35;
+}
+.db-well-split p,
+.db-choice-reply p,
+.db-well-page .db-current-guide {
+  font-size: 0.96rem;
+  margin-top: 0.35rem;
+  line-height: 1.47;
+}
+.db-health-missing {
+  font-size: 0.97rem;
+  font-weight: 650;
+}
+.db-health-page .health-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-top: 0.85rem;
+}
+.db-health-page .health-stat {
+  padding: 0.9rem 1rem;
+  gap: 0.44rem;
+}
+.db-health-page .health-stat .metric-label {
+  font-size: 0.94rem;
+}
+.db-health-page .health-stat strong {
+  line-height: 1.24;
+  font-size: 1.55rem;
+  letter-spacing: -0.035em;
+  white-space: normal;
+}
+.db-health-page .health-stat small {
+  font-size: 0.84rem;
+  color: #485b4f;
+}
+.db-health-page .extra-health {
+  flex-wrap: wrap;
+  gap: 0.3rem 0.55rem;
+  padding-top: 0.48rem;
+  margin-top: 0.78rem;
+}
+.db-health-page .extra-health .btn {
+  min-height: 44px;
+}
+.db-health-page .db-energy-edit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: 0.5rem;
+  color: var(--deep);
+  font-size: 0.96rem;
+}
+.db-health-page .db-energy-edit span {
+  color: var(--well-muted);
+}
+.db-well-page .db-pace {
+  border-radius: 1.1rem;
+  padding: 1rem 1rem 0.45rem;
+  margin-top: 0.9rem;
+  color: var(--deep);
+  background: linear-gradient(150deg, #e7f3df, #f5f8ee 75%);
+}
+.db-pace .db-soft-options,
+.db-choices-care .db-soft-options {
+  margin-top: 0.8rem;
+}
+.db-soft-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid #d9e3d4;
+  border-radius: 0.94rem;
+  gap: 0.4rem;
+  padding: 0.53rem 0.84rem;
+  line-height: 1.25;
+  background: var(--paper);
+  font-size: 0.94rem;
+  font-weight: 620;
+  color: var(--deep);
+}
+.db-soft-options button svg {
+  flex-shrink: 0;
+}
+.db-soft-options button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--deep);
+  border-color: var(--deep);
+}
+.db-mode button {
+  flex: 1 0 auto;
+  font-size: 0.92rem;
+  padding: 0.52rem 0.61rem;
+}
+.db-pace .db-well-hint {
+  font-size: 0.84rem;
+}
+.db-pace .db-current-guide {
+  margin-top: 0.8rem;
+}
+.db-pace details {
+  border-top: 1px solid #dbe7d6;
+  margin-top: 0.68rem;
+}
+.db-pace details[open] {
+  padding-bottom: 0.65rem;
+}
+.db-pace .db-choices-care .db-soft-options {
+  margin-top: 0.4rem;
+}
+.db-choice-reply {
+  border-radius: 1rem;
+  background: var(--paper);
+  padding: 0.78rem 1rem;
+  margin-top: 0.65rem;
+}
+.db-choice-reply p {
+  margin: 0 0 0.57rem;
+}
+.db-health-page .db-well-links {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.db-well-links button {
+  background: var(--well-lilac);
+  border-radius: 1.28rem;
+  color: var(--well-night);
+  padding: 1rem;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+}
+.db-well-links button:nth-child(2) {
+  color: #764419;
+  background: var(--well-peach);
+}
+.db-well-links button svg {
+  flex-shrink: 0;
+}
+.db-well-links strong,
+.db-well-links small {
+  display: block;
+  line-height: 1.32;
+}
+.db-well-links strong,
+.db-pair-stats strong {
+  font: 700 1.08rem/1.35 var(--title);
+}
+.db-well-links small {
+  margin-top: 0.24rem;
+  font-size: 0.86rem;
+}
+.db-well-page .db-last-sync {
+  font-size: 0.93rem;
+  color: var(--deep);
+  padding: 0.65rem 0.8rem;
+  background: var(--well-mist);
+  border-radius: 1rem;
+  margin-top: 0.6rem;
+}
+.db-readings .db-reading,
+.db-paired details {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--well-line);
+}
+.db-readings .db-reading summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: 0.28rem 0.5rem;
+  align-items: center;
+  color: var(--ink);
+}
+.db-reading summary span {
+  color: var(--green);
+}
+.db-reading summary span::before {
+  content: '▸';
+  display: inline-block;
+  width: 1.05rem;
+}
+.db-reading[open] summary span::before {
+  content: '▾';
+}
+.db-reading summary strong {
+  font-family: var(--title);
+  text-align: right;
+}
+.db-reading summary small {
+  grid-column: 1/-1;
+  font-size: 0.89rem;
+  font-weight: 500;
+  color: var(--well-muted);
+}
+.db-reading-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.db-reading-list li {
+  margin-top: 0.55rem;
+  border-radius: 0.8rem;
+  display: grid;
+  gap: 0.3rem;
+  line-height: 1.42;
+  background: var(--well-mist);
+  padding: 0.7rem 0.82rem;
+  font-size: 0.91rem;
+}
+.db-reading-list li span {
+  color: var(--well-muted);
+}
+.db-pair-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-top: 0.86rem;
+}
+.db-pair-stats > div {
+  padding: 0.98rem;
+  background: var(--well-lilac);
+  border-radius: 1rem;
+  font-size: 0.88rem;
+  color: var(--well-night);
+  line-height: 1.45;
+}
+.db-pair-stats strong {
+  display: block;
+  font-size: 1.47rem;
+  margin: 0.5rem 0;
+}
+.db-check-sheet .energy-options button,
+.db-check-sheet .mood-options button {
+  font-size: 0.88rem;
+  height: auto;
+  min-height: 46px;
+  line-height: 1.34;
+  padding: 0.56rem 0.1rem;
+}
+.db-check-sheet .mood-options button {
+  min-height: 75px;
+}
+@media (max-width: 480px) {
+  .db-well-page .db-pace {
+    padding: 0.82rem 0.82rem 0.4rem;
+  }
+  .db-well-page .db-soft-options {
+    gap: 0.4rem;
+  }
+  .db-well-page .db-mode button {
+    padding: 0.52rem 0.4rem;
+    gap: 0.29rem;
+  }
+  .db-well-page .db-well-links button {
+    padding: 0.83rem;
+    display: grid;
+    gap: 0.46rem;
+  }
+  .db-health-page .health-stat {
+    padding: 0.74rem 0.82rem;
+  }
+  .db-well-page .db-well-split {
+    grid-template-columns: minmax(0, 1fr) 30%;
+    gap: 0.35rem;
+  }
+}
+@media (max-width: 365px) {
+  .db-check-sheet .mood-options,
+  .db-check-sheet .energy-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .db-well-page .db-well-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-well-page .db-well-split > .db-well-art {
+    display: none;
+  }
+}
+@container (max-width:21rem) {
+  .db-health-page .db-well-links,
+  .db-well-page .db-pair-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-well-page .db-reading summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-well-page .db-reading summary strong {
+    text-align: left;
+  }
+  .db-well-page .card-title,
+  .db-well-page .title-inner,
+  .db-well-page .metric-label {
+    flex-wrap: wrap;
+  }
+}
+@container (max-width:15rem) {
+  .db-health-page .health-metrics,
+  .db-well-page .db-well-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .db-well-page .db-well-split > .db-well-art {
+    display: none;
+  }
+  .db-well-page button,
+  .db-well-page summary,
+  .db-well-page input,
+  .db-well-page select,
+  .db-well-page textarea,
+  .db-well-page [tabindex] {
+    scroll-margin-top: 55vh;
+  }
+  .db-well-page .page-head {
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .db-well-page .date-switch {
+    flex-wrap: wrap;
+  }
+}
+.no-flex-gap .db-well-actions > *,
+.no-flex-gap .db-soft-options > *,
+.no-flex-gap .db-energy-edit > * {
+  margin: 0 0.35rem 0.3rem 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.reduce-motion) .db-well-page .db-soft-options button {
+    transition:
+      background-color 155ms ease-out,
+      color 155ms ease-out,
+      transform 155ms ease-out;
+  }
+  html:not(.reduce-motion) .db-well-page .db-soft-options button:active {
+    transform: scale(0.97);
+  }
+}
+
+.db-well-page details > summary svg {
+  display: inline-block;
+}
+.db-health-page .db-health-lead {
+  color: var(--deep);
+  background: linear-gradient(135deg, #eaf5e0, #f6f8ed);
+  padding: 0.7rem 0.7rem 0.55rem 1rem;
+  border-radius: 1.1rem;
+}
+.db-health-page .db-health-lead h2 {
+  font: 730 1.31rem/1.3 var(--title);
+  letter-spacing: -0.036em;
+}
+.db-health-page .db-health-lead .db-energy-edit {
+  gap: 0.36rem;
+  font-size: 0.91rem;
+  line-height: 1.25;
+}
+.db-health-page .db-health-lead svg.db-well-art {
+  max-width: 146px;
+}
+.db-health-page .db-health-lead .db-energy-edit svg {
+  flex-shrink: 0;
+}
+.db-health-page .health-card.detail .extra-health {
+  border: 0;
+  margin-top: 0.68rem;
+  padding: 0;
+}
+.db-health-page .db-pace {
+  background: var(--well-mist);
+}
+@media (min-width: 360px) and (max-width: 480px) {
+  .db-health-page .db-health-lead {
+    padding: 0.75rem;
+  }
+}

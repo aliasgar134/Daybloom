@@ -27,15 +27,23 @@ import {
   Sheet,
 } from '../components/common.tsx'
 import { useApp } from '../lib/context.tsx'
-import { adjustHealth, moods, energyLabels, type Health } from '../lib/model.ts'
+import { moods, energyLabels, type Health } from '../lib/model.ts'
 import { duration, formatDate, lastDays, prettyCount, waterAmount } from '../lib/dates.ts'
 import { Chart } from '../components/Chart.tsx'
-import { averageHealth, sleepByScreenTime } from '../lib/stats.ts'
+import { averageHealth } from '../lib/stats.ts'
 import { HealthImport } from './HealthImport.tsx'
 import { healthSupported } from '../lib/device.ts'
 import { offset } from '../lib/dates.ts'
-import { LockKeyhole, Utensils } from 'lucide-react'
+import { LockKeyhole, Utensils, Leaf } from 'lucide-react'
 import { diary, labelNut } from '../lib/food.ts'
+
+import { waterChange } from '../lib/foodWater.ts'
+import { checkinChange } from '../lib/wellness.ts'
+import { WellnessArt } from './WellnessArt.tsx'
+import { windDownActive } from '../lib/friction.ts'
+import { PaceGuide } from './WellnessPause.tsx'
+import { PairedSleep, ReadingCard } from './WellnessEvidence.tsx'
+import './wellness.css'
 
 const metrics = [
   { key: 'sleep', label: 'Sleep', icon: Moon, tone: 'purple', format: duration },
@@ -54,32 +62,42 @@ const allMetrics = [
   },
 ] as const
 export function HealthCard({ date, detail = false }: { date?: string; detail?: boolean }) {
-  const { data, today, navigate, open, update, toast } = useApp()
+  const { data, today, navigate, open, update, toast, now } = useApp()
   const day = date || today
   const health = data.health[day] || {}
   function drink() {
-    const current = health.water || 0
-    if (current + 250 > 30000) return
-    update((d) => adjustHealth(d, day, { water: current + 250 }))
-    toast('Added 250 ml of water', () => update((d) => adjustHealth(d, day, { water: health.water })))
+    const change = waterChange(data, day, today, { kind: 'add', ml: 250 })
+    if (!change) return
+    update(change.apply)
+    toast('Added 250 ml of water', () => update(change.undo))
   }
   return (
     <section className={'card health-card ' + (detail ? 'detail' : '')}>
-      <CardTitle
-        icon={HeartPulse}
-        title={detail ? 'Daily check-in' : 'Health snapshot'}
-        tone="coral"
-        aside={
-          detail ? (
-            <LinkButton arrow={false} onClick={() => open({ kind: 'checkin', date: day })}>
-              <Pencil size={15} />
-              Edit
-            </LinkButton>
-          ) : (
-            <LinkButton onClick={() => navigate('health')}>View health</LinkButton>
-          )
-        }
-      />
+      {detail ? (
+        <div className="db-health-lead db-well-split">
+          <div>
+            <h2>Daily check-in</h2>
+            <button
+              className="db-energy-edit"
+              type="button"
+              onClick={() => open({ kind: 'checkin', date: day, field: 'energy' })}
+            >
+              <BatteryMedium size={20} />
+              <span>Energy</span>
+              <strong>{health.energy ? energyLabels[health.energy - 1] : 'Add'}</strong>
+              <Pencil size={14} aria-hidden />
+            </button>
+          </div>
+          <WellnessArt scene={day === today && windDownActive(now, health.energy) ? 'night' : 'meadow'} />
+        </div>
+      ) : (
+        <CardTitle
+          icon={HeartPulse}
+          title="Health snapshot"
+          tone="coral"
+          aside={<LinkButton onClick={() => navigate('health')}>View health</LinkButton>}
+        />
+      )}
       <div className="health-metrics">
         {metrics.map(({ key, label, icon: Icon, tone, format }) => {
           const value = health[key]
@@ -93,7 +111,7 @@ export function HealthCard({ date, detail = false }: { date?: string; detail?: b
               <div className="metric-label">
                 {key === 'mood' ? (
                   <span aria-hidden="true">
-                    <Face value={value ?? 4} size={19} />
+                    {value === undefined ? <Smile size={18} /> : <Face value={value} size={19} />}
                   </span>
                 ) : (
                   <Icon
@@ -104,10 +122,18 @@ export function HealthCard({ date, detail = false }: { date?: string; detail?: b
                 )}
                 {label}
               </div>
-              <strong>{value != null ? format(value) : '—'}</strong>
-              {goal ? (
+              <strong>
+                {value !== undefined ? (
+                  format(value)
+                ) : (
+                  <span className="db-health-missing">{detail ? 'Add ' + label.toLowerCase() : '—'}</span>
+                )}
+              </strong>
+              {value === undefined ? (
+                detail && <small>No entry</small>
+              ) : goal ? (
                 <>
-                  <Progress total={goal} value={value ?? 0} tone={tone} />
+                  <Progress total={goal} value={value} tone={tone} />
                   {detail && <small>Goal {format(goal)}</small>}
                 </>
               ) : (
@@ -122,16 +148,21 @@ export function HealthCard({ date, detail = false }: { date?: string; detail?: b
         })}
       </div>
       {detail && (
-        <div className="extra-health">
-          <div>
-            <BatteryMedium size={20} />
-            <span>Energy</span>
-            <strong>{health.energy ? energyLabels[health.energy - 1] : 'Not logged'}</strong>
+        <>
+          <div className="extra-health">
+            <LinkButton arrow={false} onClick={() => open({ kind: 'checkin', date: day })}>
+              <Pencil size={15} />
+              Edit
+            </LinkButton>
+            <Button tone="soft" className="small" disabled={(health.water || 0) > 29750} onClick={drink}>
+              <GlassWater size={16} /> +250 ml
+            </Button>
           </div>
-          <Button tone="soft" className="small" disabled={(health.water || 0) > 29750} onClick={drink}>
-            <GlassWater size={16} /> +250 ml
-          </Button>
-        </div>
+          <p className="db-well-hint">
+            Journal totals can be entered or imported. The original source isn’t saved with this check-in.
+          </p>
+          {day === today && <PaceGuide energy={health.energy} />}
+        </>
       )}
     </section>
   )
@@ -159,14 +190,13 @@ export function HealthPage() {
         ? String(v)
         : metric.format(v)
   const sessions = data.sessions.filter((s) => s.day === stamp)
-  const pattern = sleepByScreenTime(data, stamp)
   const food = diary(data.diet, stamp)
   return (
-    <div className="page">
+    <div className="page db-well-page db-health-page">
       <header className="page-head">
         <div>
           <h1>Health</h1>
-          <p>Your daily health journal.</p>
+          <p>How are you feeling?</p>
         </div>
         <div className="actions">
           <IconButton
@@ -192,7 +222,23 @@ export function HealthPage() {
       </div>
       <div className="page-grid">
         <div className="stack">
-          <HealthCard detail date={stamp} />
+          <HealthCard detail date={stamp} key={stamp} />
+          <div className="db-well-links">
+            <button type="button" onClick={() => navigate('sleep')}>
+              <Moon size={20} />
+              <span>
+                <strong>Sleep</strong>
+                <small>Nights & wind-down</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => navigate('skin')}>
+              <Leaf size={20} />
+              <span>
+                <strong>Skin</strong>
+                <small>Routine & notes</small>
+              </span>
+            </button>
+          </div>
           <section className="card info-card">
             <CardTitle
               title="Food diary"
@@ -207,7 +253,11 @@ export function HealthPage() {
             />
             <p className="subtle">
               {food.items.length
-                ? labelNut(food.totals, 'kcal') + ' · ' + food.items.length + ' foods logged'
+                ? labelNut(food.totals, 'kcal') +
+                  ' · ' +
+                  food.items.length +
+                  (food.items.length === 1 ? ' food' : ' foods') +
+                  ' logged'
                 : 'No meals recorded for this day.'}
             </p>
             <div className="row-actions-inline">
@@ -258,77 +308,63 @@ export function HealthPage() {
             )}
           </section>
         </div>
-        <section className="card trends-card">
-          <CardTitle title="Weekly trends" icon={ChartNoAxesColumn} tone="purple" />
-          <div className="chips">
-            {allMetrics.map((m) => (
-              <button key={m.key} onClick={() => select(m.key)} type="button" aria-pressed={which === m.key}>
-                {m.label}
-              </button>
-            ))}
-          </div>
-          {avg !== undefined ? (
-            <>
-              <div className="trend-value">
-                <strong>
-                  {which === 'mood' || which === 'energy'
-                    ? Number(avg.toFixed(1)) + ' / 5'
-                    : metric.format(Math.round(avg))}
-                </strong>
-                <span className="hint">
-                  Average over {count} {count === 1 ? 'day' : 'days'}
-                </span>
-              </div>
-              <Chart
-                key={which + stamp}
-                points={values}
-                tint={metric.tone}
-                week
-                format={format}
-                onDate={set}
-                description={metric.label + ' in the past week'}
-              />
-              <p className="hint">
-                {which === 'mood'
-                  ? 'Mood runs from 1 (rough) to 5 (great). '
-                  : which === 'energy'
-                    ? 'Energy runs from 1 (very low) to 5 (very high). '
-                    : ''}
-                Select a day to view its check-in.
-              </p>
-            </>
-          ) : (
-            <Empty icon={metric.icon} title={'No ' + metric.label.toLowerCase() + ' logged this week'}>
-              <Button tone="soft" onClick={() => open({ kind: 'checkin', date: stamp, field: which })}>
-                Add a check-in
-              </Button>
-            </Empty>
-          )}
-        </section>
+        <div className="stack">
+          <section className="card trends-card">
+            <CardTitle title="Weekly trends" icon={ChartNoAxesColumn} tone="purple" />
+            <div className="chips">
+              {allMetrics.map((m) => (
+                <button
+                  key={m.key}
+                  onClick={() => select(m.key)}
+                  type="button"
+                  aria-pressed={which === m.key}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {avg !== undefined ? (
+              <>
+                <div className="trend-value">
+                  <strong>
+                    {which === 'mood' || which === 'energy'
+                      ? Number(avg.toFixed(1)) + ' / 5'
+                      : metric.format(Math.round(avg))}
+                  </strong>
+                  <span className="hint">
+                    Average over {count} {count === 1 ? 'day' : 'days'}
+                  </span>
+                </div>
+                <Chart
+                  key={which + stamp}
+                  points={values}
+                  tint={metric.tone}
+                  week
+                  format={format}
+                  onDate={set}
+                  description={metric.label + ' in the past week'}
+                />
+                <p className="hint">
+                  {which === 'mood'
+                    ? 'Mood runs from 1 (rough) to 5 (great). '
+                    : which === 'energy'
+                      ? 'Energy runs from 1 (very low) to 5 (very high). '
+                      : ''}
+                  Select a day to view its check-in.
+                </p>
+              </>
+            ) : (
+              <Empty icon={metric.icon} title={'No ' + metric.label.toLowerCase() + ' logged this week'}>
+                <Button tone="soft" onClick={() => open({ kind: 'checkin', date: stamp, field: which })}>
+                  Add a check-in
+                </Button>
+              </Empty>
+            )}
+          </section>
+          <ReadingCard key={stamp} date={stamp} />
+          <PairedSleep until={stamp} />
+        </div>
       </div>
-      {pattern && (
-        <section className="card sleep-link">
-          <div>
-            <CardTitle icon={Moon} tone="purple" title="Screen time & sleep" />
-            <p className="subtle">
-              Average sleep after lighter and heavier phone use. Based on {pattern.count} nights in the last
-              two weeks. Other factors can affect sleep.
-            </p>
-          </div>
-          <div className="paired-averages">
-            {[pattern.shorter, pattern.longer].map((group, i) => (
-              <div key={i}>
-                <span>
-                  {i ? 'Over ' : 'Up to '}
-                  {duration(pattern.cutoff)} on screen
-                </span>
-                <strong>{duration(group.sleep)}</strong>
-                <span>avg. sleep · {group.count} nights</span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   )
 }
@@ -352,13 +388,12 @@ export function CheckinSheet({ day, field }: { day?: string; field?: string }) {
     if (values.water != null) wSet(String(values.water))
     setError('')
   }
-  function undo() {
-    update((d) => {
-      const health = { ...d.health }
-      if (data.health[stamp]) health[stamp] = old
-      else delete health[stamp]
-      return { ...d, health }
-    })
+  function commit(next: Health, message: string) {
+    const change = checkinChange(data, stamp, today, next)
+    if (!change) return setError('Check the date and enter a change before saving.')
+    update(change.apply)
+    close()
+    toast(message, () => update(change.undo))
   }
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -366,22 +401,23 @@ export function CheckinSheet({ day, field }: { day?: string; field?: string }) {
       return setError('Fill in at least one thing for this check-in.')
     const sleep = hours || mins ? Number(hours) * 60 + Number(mins) : undefined
     if (sleep && sleep > 1440) return setError('Sleep must be 24 hours or less.')
-    update((d) =>
-      adjustHealth(d, stamp, {
+    commit(
+      {
         sleep,
         mood,
         energy,
         water: water ? Number(water) : undefined,
         steps: steps ? Number(steps) : undefined,
-      }),
+      },
+      'Check-in saved',
     )
-    close()
-    toast('Check-in saved', undo)
   }
   return (
-    <Sheet title="Daily check-in" className="check-sheet">
+    <Sheet title="Daily check-in" className="check-sheet db-check-sheet">
       <form className="form" onSubmit={submit}>
-        <p className="subtle">{formatDate(stamp)}. Log as much or as little as you like.</p>
+        <p className="subtle">
+          {formatDate(stamp)}. All fields are optional. These journal entries are included in regular backups.
+        </p>
         {healthSupported && !sample && stamp >= offset(today, -29) && stamp <= today && (
           <HealthImport day={stamp} onFill={fill} />
         )}
@@ -402,7 +438,7 @@ export function CheckinSheet({ day, field }: { day?: string; field?: string }) {
             ))}
           </div>
         </fieldset>
-        <fieldset>
+        <fieldset className={field === 'energy' ? 'selected-field' : ''}>
           <legend>Energy level</legend>
           <div className="energy-options">
             {energyLabels.map((item, i) => (
@@ -417,6 +453,11 @@ export function CheckinSheet({ day, field }: { day?: string; field?: string }) {
             ))}
           </div>
         </fieldset>
+        {energy !== undefined && energy <= 2 && (
+          <p role="status" className="db-well-hint">
+            You can leave the rest blank. Choose a gentler day on Health whenever you like.
+          </p>
+        )}
         <fieldset className={field === 'sleep' ? 'selected-field' : ''}>
           <legend>Sleep last night</legend>
           <div className="columns">
@@ -501,18 +542,7 @@ export function CheckinSheet({ day, field }: { day?: string; field?: string }) {
         )}
         <div className="form-footer">
           {data.health[stamp] ? (
-            <DeleteControl
-              label="Clear day"
-              onDelete={() => {
-                update((d) => {
-                  const health = { ...d.health }
-                  delete health[stamp]
-                  return { ...d, health }
-                })
-                close()
-                toast('Check-in cleared', undo)
-              }}
-            />
+            <DeleteControl label="Clear day" onDelete={() => commit({}, 'Check-in cleared')} />
           ) : (
             <Button tone="text" onClick={close}>
               Cancel
